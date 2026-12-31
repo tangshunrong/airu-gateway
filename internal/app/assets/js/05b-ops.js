@@ -124,6 +124,54 @@ function pgModelOptions(models, selected) {
   return models.map((m) => `<option value="${esc(m.name)}" ${m.name === selected ? 'selected' : ''}>${esc(m.name)}${m.aliases && m.aliases.length ? ` (${esc(m.aliases.join(', '))})` : ''}</option>`).join('');
 }
 
+function pgListenerList() {
+  const ov = state.overview;
+  if (ov && Array.isArray(ov.listeners) && ov.listeners.length) return ov.listeners;
+  const cfg = state.config || {};
+  if (!Array.isArray(cfg.listeners)) return [];
+  return cfg.listeners.map((l) => ({
+    port: Number(l.port) || 0,
+    actualPort: Number(l.port) || 0,
+    host: (l && l.host) || '',
+    models: Array.isArray(l && l.models) ? l.models : [],
+    primary: false,
+    adminOnly: false,
+  }));
+}
+
+function pgResolveTarget(model, apiPath) {
+  const path = apiPath || '/v1/chat/completions';
+  const listeners = pgListenerList();
+  if (!listeners.length) return { url: path, port: '', missing: false };
+  const route = ((state.config && state.config.models) || []).find((m) => m.name === model);
+  const names = new Set([model]);
+  if (route && Array.isArray(route.aliases)) route.aliases.forEach((a) => names.add(a));
+  const candidates = listeners.filter((l) => !l.adminOnly && (!Array.isArray(l.models) || l.models.length === 0 || l.models.some((n) => names.has(n))));
+  if (!candidates.length) return { url: '', port: '', missing: true };
+  const curPort = String(Number(location.port) || (location.protocol === 'https:' ? 443 : 80));
+  const portOf = (l) => String(Number(l.actualPort) || Number(l.port) || '');
+  const chosen = candidates.find((l) => portOf(l) === curPort) || candidates.find((l) => portOf(l) !== '') || candidates[0];
+  const port = portOf(chosen);
+  if (!port || port === curPort) return { url: path, port: port || '', missing: false };
+  return { url: `/api/playground/port/${encodeURIComponent(port)}${path}`, port, missing: false };
+}
+
+function pgMissingListenerMsg(model) {
+  return `模型「${model || ''}」未开放到任何模型监听端口，请先在「调度设置 → 模型调用端口」中配置。`;
+}
+
+function pgTargetHintHtml(model, apiPath) {
+  const t = pgResolveTarget(model, apiPath);
+  if (t.missing || !t.port) return '';
+  return esc(`模型监听端口：:${t.port}（控制台同源转发）`);
+}
+
+function pgTargetWarnHtml(model, apiPath) {
+  const t = pgResolveTarget(model, apiPath);
+  if (!t.missing) return '';
+  return `<div class="banner warn">${icon('i-alert', 'sm')}<div>${esc(pgMissingListenerMsg(model))}</div></div>`;
+}
+
 function playgroundPageHtml() {
   const cfg = state.config || {};
   const models = (cfg.models || []).filter((m) => m.enabled !== false);
@@ -134,10 +182,11 @@ function playgroundPageHtml() {
   const modeTabs = `<div class="seg-tabs" role="tablist" aria-label="调试模式">
     ${modes.map(([id, label, ic]) => `<button type="button" class="tab-btn ${pg.mode === id ? 'is-active' : ''}" role="tab" aria-selected="${pg.mode === id}" data-action="pg-mode" data-mode="${id}">${icon(ic, 'sm')}${esc(label)}</button>`).join('')}
   </div>`;
-  const modelField = `
+  const modelField = (apiPath) => `
     <div class="field">
       <label for="pg-model">模型</label>
       <select class="select mono" id="pg-model">${pgModelOptions(models, pg.model)}</select>
+      <p class="hint" id="pg-target-hint">${pgTargetHintHtml(pg.model, apiPath)}</p>
     </div>
     <div class="field">
       <label for="pg-api-key">API Key（可选）</label>
@@ -155,10 +204,11 @@ function playgroundPageHtml() {
         <div class="page-actions">${modeTabs}</div>
       </div>
       ${warn}
+      ${pgTargetWarnHtml(pg.model, '/v1/embeddings')}
       <div class="playground-layout">
         <section class="card card-pad playground-config" aria-label="调试参数">
           <h2 class="section-title" style="margin:0 0 10px">调用参数</h2>
-          ${modelField}
+          ${modelField('/v1/embeddings')}
           <div class="field">
             <label for="pg-embed-dimensions">输出维度（可选）</label>
             <input class="input mono" id="pg-embed-dimensions" type="number" min="0" step="1" value="${esc(String(pg.embedDimensions || 0))}" placeholder="0 = 使用模型默认">
@@ -171,7 +221,7 @@ function playgroundPageHtml() {
             <textarea class="textarea mono" id="pg-embed-input" rows="6" placeholder="hello world">${esc(pg.embedInput || '')}</textarea>
           </div>
           <div class="page-actions" style="margin:10px 0">
-            <button type="button" class="btn btn-primary" data-action="pg-embed-run" ${models.length && !pg.embedBusy ? '' : 'disabled'}>${icon('i-play', 'sm')}${pg.embedBusy ? '请求中…' : '生成向量'}</button>
+            <button type="button" class="btn btn-primary" data-action="pg-embed-run" ${models.length && !pg.embedBusy && !pgResolveTarget(pg.model, '/v1/embeddings').missing ? '' : 'disabled'}>${icon('i-play', 'sm')}${pg.embedBusy ? '请求中…' : '生成向量'}</button>
           </div>
           ${renderEmbeddingsResultHtml()}
         </section>
@@ -187,10 +237,11 @@ function playgroundPageHtml() {
         <div class="page-actions">${modeTabs}</div>
       </div>
       ${warn}
+      ${pgTargetWarnHtml(pg.model, '/v1/responses')}
       <div class="playground-layout">
         <section class="card card-pad playground-config" aria-label="调试参数">
           <h2 class="section-title" style="margin:0 0 10px">调用参数</h2>
-          ${modelField}
+          ${modelField('/v1/responses')}
           <div class="field">
             <label for="pg-resp-instructions">Instructions（system，可选）</label>
             <textarea class="textarea" id="pg-resp-instructions" rows="4" placeholder="You are a helpful assistant.">${esc(pg.systemPrompt || '')}</textarea>
@@ -207,7 +258,7 @@ function playgroundPageHtml() {
             <textarea class="textarea" id="pg-resp-input" rows="6" placeholder="Say hello in one sentence.">${esc(pg.respInput || '')}</textarea>
           </div>
           <div class="page-actions" style="margin:10px 0">
-            <button type="button" class="btn btn-primary" data-action="pg-resp-run" ${models.length && !pg.respBusy ? '' : 'disabled'}>${icon('i-play', 'sm')}${pg.respBusy ? '请求中…' : '发送请求'}</button>
+            <button type="button" class="btn btn-primary" data-action="pg-resp-run" ${models.length && !pg.respBusy && !pgResolveTarget(pg.model, '/v1/responses').missing ? '' : 'disabled'}>${icon('i-play', 'sm')}${pg.respBusy ? '请求中…' : '发送请求'}</button>
           </div>
           ${renderResponsesResultHtml()}
         </section>
@@ -226,10 +277,11 @@ function playgroundPageHtml() {
       </div>
     </div>
     ${warn}
+    ${pgTargetWarnHtml(pg.model, '/v1/chat/completions')}
     <div class="playground-layout">
       <section class="card card-pad playground-config" aria-label="调试参数">
         <h2 class="section-title" style="margin:0 0 10px">调用参数</h2>
-        ${modelField}
+        ${modelField('/v1/chat/completions')}
         <div class="field">
           <label for="pg-system">System Prompt（可选）</label>
           <textarea class="textarea" id="pg-system" rows="4" placeholder="You are a helpful assistant.">${esc(pg.systemPrompt || '')}</textarea>
@@ -278,7 +330,7 @@ function playgroundPageHtml() {
           <div class="playground-composer-actions">
             ${pg.busy
               ? `<button type="button" class="btn btn-danger" data-action="playground-stop">${icon('i-stop', 'sm')}停止生成</button>`
-              : `<button type="button" class="btn btn-primary" data-action="playground-send" ${modelsCount ? '' : 'disabled'}>${icon('i-play', 'sm')}发送</button>`}
+              : `<button type="button" class="btn btn-primary" data-action="playground-send" ${modelsCount && !pgResolveTarget(pg.model, '/v1/chat/completions').missing ? '' : 'disabled'}>${icon('i-play', 'sm')}发送</button>`}
           </div>
         </div>
       </section>
@@ -343,6 +395,13 @@ function updatePlaygroundAssistantNode(index) {
 }
 
 function bindPlaygroundPage() {
+  const modelSel = byId('pg-model');
+  if (modelSel) {
+    modelSel.addEventListener('change', () => {
+      syncPlaygroundFields();
+      if (state.tab === 'playground') writePlaygroundPage();
+    });
+  }
   const input = byId('pg-input');
   if (input) {
     input.addEventListener('keydown', (ev) => {
@@ -423,6 +482,8 @@ async function sendPlaygroundMessage() {
   const text = String(pg.input || '').trim();
   if (!text) { toast('请输入消息内容', 'info'); return; }
   if (!pg.model) { toast('请先配置并选择模型', 'error'); return; }
+  const target = pgResolveTarget(pg.model, '/v1/chat/completions');
+  if (target.missing) { toast(pgMissingListenerMsg(pg.model), 'error'); return; }
   let tools = null;
   if (String(pg.tools || '').trim()) {
     try {
@@ -476,7 +537,7 @@ async function sendPlaygroundMessage() {
     assistant.toolCalls = toolAcc.filter(Boolean);
   };
   try {
-    const res = await fetch('/v1/chat/completions', { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
+    const res = await fetch(target.url, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
     if (!res.ok) throw new Error(await pgReadError(res));
     const ct = res.headers.get('content-type') || '';
     if (pg.streaming && res.body && ct.includes('text/event-stream')) {
@@ -533,7 +594,8 @@ async function sendPlaygroundMessage() {
       const btnWrap = document.querySelector('.playground-composer-actions');
       if (btnWrap) {
         const hasModels = (state.config && (state.config.models || []).filter((m) => m.enabled !== false).length) > 0;
-        btnWrap.innerHTML = `<button type="button" class="btn btn-primary" data-action="playground-send" ${hasModels ? '' : 'disabled'}>${icon('i-play', 'sm')}发送</button>`;
+        const canSend = hasModels && !pgResolveTarget(pg.model, '/v1/chat/completions').missing;
+        btnWrap.innerHTML = `<button type="button" class="btn btn-primary" data-action="playground-send" ${canSend ? '' : 'disabled'}>${icon('i-play', 'sm')}发送</button>`;
       }
     }
   }
@@ -577,11 +639,13 @@ async function runPlaygroundEmbeddings() {
   const lines = String(pg.embedInput || '').split('\n').map((x) => x.trim()).filter(Boolean);
   if (!lines.length) { toast('请输入 Embedding 输入文本', 'info'); return; }
   if (!pg.model) { toast('请先配置并选择模型', 'error'); return; }
+  const target = pgResolveTarget(pg.model, '/v1/embeddings');
+  if (target.missing) { toast(pgMissingListenerMsg(pg.model), 'error'); return; }
   pg.embedBusy = true; pg.embedError = '';
   let body = { model: pg.model, input: lines.length === 1 ? lines[0] : lines };
   if (Number(pg.embedDimensions) > 0) body.dimensions = Number(pg.embedDimensions);
   try {
-    const res = await fetch('/v1/embeddings', { method: 'POST', headers: pgAuthHeaders(true), body: JSON.stringify(body) });
+    const res = await fetch(target.url, { method: 'POST', headers: pgAuthHeaders(true), body: JSON.stringify(body) });
     if (!res.ok) throw new Error(await pgReadError(res));
     const j = await res.json();
     const data = Array.isArray(j.data) ? j.data : [];
@@ -603,12 +667,14 @@ async function runPlaygroundResponses() {
   const input = String(pg.respInput || '').trim();
   if (!input) { toast('请输入 Responses 输入', 'info'); return; }
   if (!pg.model) { toast('请先配置并选择模型', 'error'); return; }
+  const target = pgResolveTarget(pg.model, '/v1/responses');
+  if (target.missing) { toast(pgMissingListenerMsg(pg.model), 'error'); return; }
   pg.respBusy = true; pg.respError = '';
   const body = { model: pg.model, input };
   if (String(pg.systemPrompt || '').trim()) body.instructions = String(pg.systemPrompt).trim();
   if (Number(pg.maxTokens) > 0) body.max_output_tokens = Number(pg.maxTokens);
   try {
-    const res = await fetch('/v1/responses', { method: 'POST', headers: pgAuthHeaders(true), body: JSON.stringify(body) });
+    const res = await fetch(target.url, { method: 'POST', headers: pgAuthHeaders(true), body: JSON.stringify(body) });
     if (!res.ok) throw new Error(await pgReadError(res));
     const j = await res.json();
     let text = typeof j.output_text === 'string' ? j.output_text : '';

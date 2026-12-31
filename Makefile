@@ -1,5 +1,5 @@
 BINARY ?= airu
-VERSION ?= 0.1.0
+VERSION ?= 0.1.1
 LDFLAGS ?= -s -w -X github.com/tangshunrong/airu-gateway/internal/util.Version=$(VERSION)
 
 .PHONY: all build test race vet fmt lint run run-example demo mockllm docs-site docker cross clean

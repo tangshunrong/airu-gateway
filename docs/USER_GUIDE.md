@@ -132,6 +132,7 @@ If no metrics arrive, the dashboard shows **No monitoring · local estimate** an
 - **Embeddings**: call `/v1/embeddings` with a text input, inspect dimensions, vector preview and raw JSON.
 - **Responses**: call `/v1/responses` and inspect output text or raw JSON.
 - **History**: name and save conversations locally, reload or delete them; clearing history only affects this browser.
+- **Model listener ports**: when `listeners` are configured, Playground resolves the selected model's listener port automatically and sends browser requests through the console's same-origin port forward (`/api/playground/port/<port>/v1/...`). Listener model restrictions, API keys/JWT, rate limits, billing and metrics still apply; the resolved model port is shown under the model selector.
 
 ## 8. API keys, quotas and budgets
 

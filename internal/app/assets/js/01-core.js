@@ -757,7 +757,7 @@ function updateTopStatus() {
   const el = byId('top-status');
   if (el) el.innerHTML = topStatusHtml();
   const sv = byId('side-version');
-  if (sv) sv.textContent = 'v' + ((state.overview && state.overview.version) || '0.1.0');
+  if (sv) sv.textContent = 'v' + ((state.overview && state.overview.version) || '0.1.1');
   const authControls = byId('auth-controls');
   if (authControls) authControls.innerHTML = authControlsHtml();
 }
@@ -789,7 +789,7 @@ function renderShell() {
         </div>
         <nav class="side-nav" id="nav-row" aria-label="主导航">${nav}</nav>
         <div class="sidebar-foot">
-          <span class="pill outline mono" id="side-version">v${esc((state.overview && state.overview.version) || '0.1.0')}</span>
+          <span class="pill outline mono" id="side-version">v${esc((state.overview && state.overview.version) || '0.1.1')}</span>
           <span class="faint">Apache-2.0</span>
         </div>
       </aside>

@@ -22,7 +22,7 @@ import (
 	"github.com/tangshunrong/airu-gateway/internal/util"
 )
 
-const helpText = `Airu v0.1.0 — 通用 LLM 推理调度网关（vLLM / OpenAI 兼容 / 加速卡指标感知，Go 单二进制）
+const helpText = `Airu v0.1.1 — 通用 LLM 推理调度网关（vLLM / OpenAI 兼容 / 加速卡指标感知，Go 单二进制）
 
 用法：
   airu [选项]

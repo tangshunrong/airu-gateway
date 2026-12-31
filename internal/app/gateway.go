@@ -679,6 +679,32 @@ func (g *Gateway) UpdateConfig(raw any) (*config.Config, error) {
 
 // ---------------- 监听端口 ----------------
 
+// listenerCtxForPort returns the model-listener context for an active port.
+// The main port is only returned when it is itself configured as a model listener.
+func (g *Gateway) listenerCtxForPort(port int) (listenerCtx, bool) {
+	g.mu.RLock()
+	actual := g.ActualPort
+	g.mu.RUnlock()
+	if port > 0 && port == actual {
+		ctx := g.mainListenerCtx()
+		if !ctx.AdminOnly {
+			return ctx, true
+		}
+		return listenerCtx{}, false
+	}
+	g.listenerMu.Lock()
+	defer g.listenerMu.Unlock()
+	for _, e := range g.extraListeners {
+		if e == nil {
+			continue
+		}
+		if e.ActualPort == port || e.Port == port {
+			return e.ctx(), true
+		}
+	}
+	return listenerCtx{}, false
+}
+
 func (g *Gateway) mainListenerCtx() listenerCtx {
 	g.mu.RLock()
 	cfg := g.cfg
@@ -757,6 +783,34 @@ func (g *Gateway) makeHandler(ctxFn func() listenerCtx) http.Handler {
 		if strings.HasPrefix(pathname, "/internal/cluster/") {
 			g.handleClusterInternal(w, r, pathname, method)
 			return
+		}
+		// Playground same-origin port forward: /api/playground/port/<model-port>/v1/* is
+		// evaluated with the target model listener's context, so the console can send
+		// browser requests to per-model ports without CORS/CSP relaxation while keeping
+		// listener model restrictions, API key/JWT checks, rate limits and metrics intact.
+		if strings.HasPrefix(pathname, "/api/playground/port/") {
+			rest := strings.TrimPrefix(pathname, "/api/playground/port/")
+			slash := strings.IndexByte(rest, '/')
+			portStr, targetPath := "", ""
+			if slash > 0 {
+				portStr, targetPath = rest[:slash], rest[slash:]
+			}
+			port, err := strconv.Atoi(portStr)
+			if err != nil || port < 1 || port > 65535 || !(targetPath == "/v1" || strings.HasPrefix(targetPath, "/v1/")) {
+				sendOpenAIError(w, 404, "无效的 Playground 端口转发路径", "invalid_request_error", "not_found")
+				return
+			}
+			targetCtx, ok := g.listenerCtxForPort(port)
+			if !ok {
+				sendOpenAIError(w, 404, fmt.Sprintf("模型监听端口 %d 未启用", port), "invalid_request_error", "port_not_configured")
+				return
+			}
+			pathname = targetPath
+			rawURL = targetPath + search
+			r.URL.Path = targetPath
+			r.URL.RawPath = ""
+			r.RequestURI = rawURL
+			ctxFn = func() listenerCtx { return targetCtx }
 		}
 		if pathname == "/v1" || strings.HasPrefix(pathname, "/v1/") {
 			if cfg := g.Config(); cfg != nil && g.APIKeys != nil {

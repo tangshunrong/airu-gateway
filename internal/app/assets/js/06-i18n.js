@@ -2697,6 +2697,8 @@ const I18N_PATTERNS = [
   [/^第 (\d+) 个时段的开始与结束时间不能相同$/, 'Window $1: start and end times cannot be equal'],
   [/^第 (\d+) 个时段开始与结束时间不能相同$/, 'Window $1: start and end times cannot be equal'],
 
+  [/^模型监听端口：:(\d+)（控制台同源转发）$/, 'Model listener port: :$1 (same-origin via console)'],
+  [/^模型「(.*?)」未开放到任何模型监听端口，请先在「调度设置 → 模型调用端口」中配置。$/, 'Model "$1" is not exposed on any model listener port; configure one in Settings → Model listeners.'],
 ];
 
 let i18nPhrasePairs = null;

@@ -2,7 +2,7 @@
 
 ```bash
 helm upgrade --install airu deploy/helm/airu \
-  --set image.tag=0.1.0
+  --set image.tag=0.1.1
 ```
 
 ## Key values

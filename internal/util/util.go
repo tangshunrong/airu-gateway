@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	Version     = "0.1.0"
+	Version     = "0.1.1"
 	ServiceName = "airu"
 	DefaultPort = 8080
 	DefaultHost = "0.0.0.0"

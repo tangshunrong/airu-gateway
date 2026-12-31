@@ -371,10 +371,13 @@ func TestEmbeddedUIAssetsContainNewPages(t *testing.T) {
 	if !strings.Contains(webIndexHTML, "Airu") {
 		t.Fatalf("embedded index.html branding missing")
 	}
+	if !strings.Contains(webIndexHTML, `id="toast-root" class="toast-stack"`) {
+		t.Fatalf("toast root must use fixed toast-stack positioning")
+	}
 	if !strings.Contains(webAppJS, "配置版本") || !strings.Contains(webAppJS, "lastHotReload") || !strings.Contains(webAppJS, "已热生效") {
 		t.Fatalf("embedded app.js missing hot-reload success toast / status pill")
 	}
-	for _, want := range []string{"orgs-editor", "md-costEnabled", "md-canarySticky", "md-cacheTtl", "md-org", "md-regions", "up-org", "up-region", "up-latencySlo", "cache-providers-editor", "embeddingProviderRowsHtml", "kvField", "distributed.redisTls", "scheduler.hedging.enabled", "modelDiscovery.enabled", "mfaPolicy.enforce", "audit-org-filter", "organizationsPageHtml", "openTenantModelModal", "openInviteModal", "accept-invite", "revokeInvite", "runPlaygroundEmbeddings", "runPlaygroundResponses", "savePlaygroundConversation", "previewConfigDiff", "validateSettingsLive", "settings-live-validation", "runAccessibilityAudit", "timeSchedule.enabled", "time-schedule-windows", "openTimeScheduleSettings", "openKeyEditModal", "offPeakModels", "scheduleWindowRowHtml"} {
+	for _, want := range []string{"orgs-editor", "md-costEnabled", "md-canarySticky", "md-cacheTtl", "md-org", "md-regions", "up-org", "up-region", "up-latencySlo", "cache-providers-editor", "embeddingProviderRowsHtml", "kvField", "distributed.redisTls", "scheduler.hedging.enabled", "modelDiscovery.enabled", "mfaPolicy.enforce", "audit-org-filter", "organizationsPageHtml", "openTenantModelModal", "openInviteModal", "accept-invite", "revokeInvite", "runPlaygroundEmbeddings", "runPlaygroundResponses", "savePlaygroundConversation", "previewConfigDiff", "validateSettingsLive", "settings-live-validation", "runAccessibilityAudit", "timeSchedule.enabled", "time-schedule-windows", "openTimeScheduleSettings", "openKeyEditModal", "offPeakModels", "scheduleWindowRowHtml", "pgResolveTarget", "pgTargetHintHtml", "pgMissingListenerMsg", "/api/playground/port/"} {
 		if !strings.Contains(webAppJS, want) {
 			t.Fatalf("embedded app.js missing new UI control %q", want)
 		}
