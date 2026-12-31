@@ -60,6 +60,7 @@ function modelsPageHtml() {
         ${(Number(m.inputPricePer1M) > 0 || Number(m.outputPricePer1M) > 0) ? `<div class="cell-sub" title="输入 / 输出单价（USD / 1M tokens）">价格：输入 $${esc(String(m.inputPricePer1M || 0))} · 输出 $${esc(String(m.outputPricePer1M || 0))} / 1M</div>` : ''}
         ${m.upstreamModel ? `<div class="cell-sub">上游模型名：<span class="mono">${esc(m.upstreamModel)}</span></div>` : ''}
         ${(m.upstreamModels && Object.keys(m.upstreamModels).length) ? `<div class="cell-sub">按实例模型名：<span class="mono">${esc(Object.entries(m.upstreamModels).map(([k, v]) => `${k} → ${v}`).join(', '))}</span></div>` : ''}
+        ${(m.weightedRouting && m.weightedRouting.enabled) ? `<div class="cell-sub">加权分配：<span class="mono">${esc((m.upstreams || []).map((id) => `${upName(id)} ${Number((m.weightedRouting.weights || {})[id]) || 0}`).join(' · '))}</span></div>` : ''}
         <div class="cell-sub">排队上限：${m.maxQueue != null ? `<span class="mono">${esc(String(m.maxQueue))}</span>（每实例${Number(m.maxQueue) === 0 ? '，不排队' : ''}）` : '<span class="faint">沿用全局</span>'}</div>
         ${m.note ? `<div class="cell-sub">${esc(m.note)}</div>` : ''}
       </td>
@@ -133,6 +134,26 @@ function openModelModal(originalName) {
       </div>`;
     }).join('');
   };
+  const syncWeightedRows = (form) => {
+    const wrap = form.querySelector('#md-weightedWeights');
+    if (!wrap) return;
+    const prev = {};
+    wrap.querySelectorAll('.md-w-input').forEach((inp) => { prev[inp.dataset.upstream] = inp.value; });
+    const saved = (model.weightedRouting && model.weightedRouting.weights) || {};
+    const selected = Array.from(form.querySelectorAll('input[name="upstreams"]:checked')).map((el) => el.value);
+    if (!selected.length) {
+      wrap.innerHTML = '<div class="faint">先勾选候选服务实例后，为每个实例填写权重</div>';
+      return;
+    }
+    wrap.innerHTML = selected.map((id) => {
+      const u = ups.find((x) => x.id === id) || { name: id };
+      const val = prev[id] !== undefined ? prev[id] : (saved[id] != null ? String(saved[id]) : '1');
+      return `<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
+        <span class="mono" style="min-width:150px">${esc(u.name)} <span class="faint">${esc(id)}</span></span>
+        <input class="input mono md-w-input" data-upstream="${esc(id)}" type="number" min="1" max="1000000" step="1" value="${esc(val)}" placeholder="权重（正整数）" autocomplete="off">
+      </div>`;
+    }).join('');
+  };
   const syncRoutingSubsets = (form) => {
     const selected = Array.from(form.querySelectorAll('input[name="upstreams"]:checked')).map((el) => el.value);
     const renderGroup = (sel, groupName, savedList) => {
@@ -152,6 +173,7 @@ function openModelModal(originalName) {
     renderGroup('#md-costSimple', 'costSimple', (model.costRouting && model.costRouting.simpleUpstreams) || []);
     renderGroup('#md-costComplex', 'costComplex', (model.costRouting && model.costRouting.complexUpstreams) || []);
     renderGroup('#md-canaryUpstreams', 'canaryUpstreams', (model.canary && model.canary.upstreams) || []);
+    syncWeightedRows(form);
   };
   const cards = ups.length ? ups.map((u) => {
     const checked = model.upstreams.includes(u.id);
@@ -249,7 +271,7 @@ function openModelModal(originalName) {
       </div>
       <div class="field span-all">
         <details open>
-          <summary style="cursor:pointer;font-weight:600">租户、区域、缓存 TTL、成本路由与金丝雀（可选）</summary>
+          <summary style="cursor:pointer;font-weight:600">租户、区域、缓存 TTL、加权分配、成本路由与金丝雀（可选）</summary>
           <div class="form-grid" style="margin-top:10px">
             <div class="field">
               <label for="md-org">所属组织 org（可选）</label>
@@ -308,6 +330,16 @@ function openModelModal(originalName) {
                 <div class="field span-all">
                   <span class="field-label">金丝雀上游子集（至少勾选一个）</span>
                   <div id="md-canaryUpstreams" class="listener-model-list"></div>
+                </div>
+              </div>
+            </div>
+            <div class="field span-all">
+              <label class="check"><input type="checkbox" id="md-weightedEnabled" ${model.weightedRouting && model.weightedRouting.enabled ? 'checked' : ''}><span>启用严格加权流量分配 weightedRouting</span></label>
+              <div class="form-grid" style="margin-top:8px">
+                <div class="field span-all">
+                  <span class="field-label">实例权重（正整数；必须为所有候选实例填写）</span>
+                  <div id="md-weightedWeights" class="listener-model-list"></div>
+                  <p class="hint">按平滑加权轮询严格按比例分配请求（如 70 / 30，每 100 个请求精确 70/30 且交替平滑发送），忽略负载分、会话亲和与前缀缓存；仍遵循 routeRules / canary / costRouting 的候选子集，冷却中的实例会暂时跳过并在可用实例间按剩余权重重新归一化，失败时仍会重试其他候选。</p>
                 </div>
               </div>
             </div>
@@ -442,6 +474,23 @@ function openModelModal(originalName) {
         if (!canaryUps.length) throw new Error('启用金丝雀时必须至少勾选一个金丝雀上游');
         obj.canary = { enabled: true, percent: pct, upstreams: canaryUps, stickyBy, header };
       }
+      if (form.querySelector('#md-weightedEnabled').checked) {
+        const weights = {};
+        let total = 0;
+        form.querySelectorAll('.md-w-input').forEach((inp) => {
+          const id = inp.dataset.upstream;
+          if (!id) return;
+          const w = Number(String(inp.value || '').trim());
+          if (!Number.isInteger(w) || w < 1 || w > 1000000) throw new Error(`实例 ${id} 的权重必须是 1-1000000 的整数`);
+          weights[id] = w;
+          total += w;
+        });
+        for (const id of upstreams) {
+          if (!weights[id]) throw new Error(`启用加权流量分配时必须为所有候选实例填写权重（缺少 ${id}）`);
+        }
+        if (!(total > 0)) throw new Error('加权流量分配至少需要一个正权重');
+        obj.weightedRouting = { enabled: true, weights };
+      }
       if (editing) {
         const idx = (next.models || []).findIndex((m) => m.name === originalName);
         if (idx === -1) throw new Error('模型已不存在，请刷新页面');
@@ -499,7 +548,7 @@ function upstreamsPageHtml() {
     const live = overviewUpstream(u.id);
     const npuText = m.npuEnabled
       ? `<div>${icon('i-database', 'sm')} ${esc(dsName(m.npuSourceId) || m.npuSourceId || '未选择数据源')}</div>
-         <div class="cell-sub">target <span class="mono">${esc(m.npuTarget || '—')}</span>${m.npuChips ? ` · 卡号 <span class="mono">${esc(m.npuChips)}</span>` : ' · 全部卡'}</div>`
+         <div class="cell-sub">target <span class="mono">${esc(m.npuTarget || '—')}</span>${m.npuChips ? ` · ${esc(uiT('卡号'))} <span class="mono">${esc(m.npuChips)}</span>` : ` · ${esc(uiT('全部卡'))}`}</div>`
       : '<span class="faint">未关联 NPU</span>';
     const vllmText = `<div>${esc(vllmModeLabel(m.vllmMode))}</div>` +
       `<div class="cell-sub">匹配：${m.vllmMatchMode === 'model' ? '按模型名（内置写死查询）' : '按 instance（数据源模板）'}</div>` +
@@ -925,9 +974,9 @@ function datasourcesPageHtml() {
     if (live) {
       if (live.healthy === null) statusHtml = '<span class="pill neutral">等待采集</span>';
       else if (live.healthy) statusHtml = `<span class="pill good">${icon('i-check', 'sm')}正常</span><div class="cell-sub">${live.lastLatencyMs != null ? `延迟 ${Math.round(live.lastLatencyMs)} ms` : ''}${live.lastOkAt ? ` · ${fmtAge(Date.now() - live.lastOkAt)}前` : ''}</div>`;
-      else statusHtml = `<span class="pill critical">${icon('i-alert', 'sm')}异常</span><div class="cell-sub">${live.lastLatencyMs != null ? `最近耗时 ${Math.round(live.lastLatencyMs)} ms` : ''}</div>`;
-      if (live.lastError) statusHtml += `<div class="src-err">${esc(live.lastError)}</div>`;
-      else if (live.lastWarning) statusHtml += `<div class="src-err" style="color:var(--warning-ink)">${esc(live.lastWarning)}</div>`;
+      else statusHtml = `<span class="pill critical">${icon('i-alert', 'sm')}异常</span><div class="cell-sub">${live.lastLatencyMs != null ? esc(uiT(`最近耗时 ${Math.round(live.lastLatencyMs)} ms`)) : ''}</div>`;
+      if (live.lastError) statusHtml += `<div class="src-err">${esc(translateLogFragment(live.lastError))}</div>`;
+      else if (live.lastWarning) statusHtml += `<div class="src-err" style="color:var(--warning-ink)">${esc(translateLogFragment(live.lastWarning))}</div>`;
     }
     const active = ['npuUtil', 'npuHbm', 'npuTemp', 'vllmRunning', 'vllmWaiting', 'vllmKvCache', 'vllmPrefixCache'].filter((k) => ds.queries && String(ds.queries[k] || '').trim()).length;
     return `<tr>
@@ -1825,7 +1874,10 @@ function settingsFormulaText(w, fs) {
   const f = fs || {};
   const waitFull = Number(f.waiting) > 0 ? Number(f.waiting) : 4;
   const runFull = Number(f.running) > 0 ? Number(f.running) : 32;
-  return `Score_i = (${fmtNum(w.kvCache, 1)}·KV Cache + ${fmtNum(w.waiting, 1)}·min(排队/${waitFull}, 1) + ${fmtNum(w.running, 1)}·min(运行中/${runFull}, 1) + ${fmtNum(w.npuUtil, 1)}·NPU利用率 + ${fmtNum(w.npuHbm, 1)}·HBM + ${fmtNum(w.npuTemp, 1)}·温度惩罚 + ${fmtNum(w.inflight, 1)}·在途Token/容量 + ${fmtNum(w.queue, 1)}·(活跃+排队)/(并发上限+排队) + ${fmtNum(w.prefixCache, 1)}·(1-前缀缓存命中率)) ÷ 实例权重`;
+  if (state.lang === 'zh') {
+    return `Score_i = (${fmtNum(w.kvCache, 1)}·KV Cache + ${fmtNum(w.waiting, 1)}·min(排队/${waitFull}, 1) + ${fmtNum(w.running, 1)}·min(运行中/${runFull}, 1) + ${fmtNum(w.npuUtil, 1)}·NPU利用率 + ${fmtNum(w.npuHbm, 1)}·HBM + ${fmtNum(w.npuTemp, 1)}·温度惩罚 + ${fmtNum(w.inflight, 1)}·在途Token/容量 + ${fmtNum(w.queue, 1)}·(活跃+排队)/(并发上限+排队) + ${fmtNum(w.prefixCache, 1)}·(1-前缀缓存命中率)) ÷ 实例权重`;
+  }
+  return `Score_i = (${fmtNum(w.kvCache, 1)}·KV Cache + ${fmtNum(w.waiting, 1)}·min(queue/${waitFull}, 1) + ${fmtNum(w.running, 1)}·min(running/${runFull}, 1) + ${fmtNum(w.npuUtil, 1)}·accelerator util + ${fmtNum(w.npuHbm, 1)}·HBM + ${fmtNum(w.npuTemp, 1)}·temp penalty + ${fmtNum(w.inflight, 1)}·in-flight tokens/capacity + ${fmtNum(w.queue, 1)}·(active+queued)/(limit+queued) + ${fmtNum(w.prefixCache, 1)}·(1-prefix cache hit rate)) ÷ upstream weight`;
 }
 
 // ---- 模型调用端口（listeners）编辑 ----

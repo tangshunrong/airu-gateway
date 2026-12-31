@@ -308,6 +308,7 @@ Airu 使用单个 JSON 配置文件（默认 `<dataDir>/config.json`）。除 `c
 | `regions` | [] | 跨区域故障切换顺序（如 `["east","west"]`，最多 16 个）；上游按其 `region` 归入对应层，候选先按层顺序再按调度评分；未列出的区域排最后 |
 | `costRouting` | 关闭 | 语义/复杂度成本路由：`{enabled, simpleMaxPromptTokens(默认512), complexKeywords:[...], simpleUpstreams:[...], complexUpstreams:[...]}`；请求估算 prompt tokens 超过阈值、含图片/工具调用或提示词命中复杂关键词时优先 `complexUpstreams`，否则优先 `simpleUpstreams`；未配置子集的场景仍走全部候选 |
 | `canary` | 关闭 | 百分比金丝雀分流：`{enabled, percent(0-100), upstreams:[实例ID], stickyBy, header}`；`stickyBy` 默认 `user`（按用户/租户粘性，同一主体始终进入同一分支），可选 `request`（按 traceId 随机，每请求重新分桶）、`api_key`、`team`、`org`、`client_ip`、`header`（需配置 `header` 名）；落入 `percent` 比例的请求只走 canary 子集，其余只走非 canary 子集（子集为空时回退全部候选） |
+| `weightedRouting` | 关闭 | 严格加权流量分配：`{enabled, weights:{实例ID: 正整数 1-1000000}}`；启用时必须为 `upstreams` 中的每个实例配置权重，请求按平滑加权轮询分配，每个完整权重周期内严格符合设定比例（如 70/30：每 100 个请求精确 70/30 且交替平滑发送）。选路忽略负载分、会话亲和与前缀缓存；仍先应用 `routeRules` / `canary` / `costRouting` 的候选子集。冷却中的实例会暂时跳过并在可用实例间按剩余权重重新归一化；请求失败仍会重试其他候选/降级模型；加权路由下不启用对冲。可在模型弹窗或 JSON 中配置，保存后热生效 |
 | `cachedInputPricePer1M` | 同 input 单价 | 缓存命中输入 Token 单价（USD/1M）；省略 = 与 `inputPricePer1M` 相同；`0` = 缓存命中免费 |
 | `audioInputPricePer1M` / `audioOutputPricePer1M` | 0 | 音频输入/输出 Token 单价（USD/1M，0=回退到普通输入/输出单价） |
 | `imagePrice` | 0 | 每张图片固定单价（USD/张，按请求中的 image 内容块数量计费） |

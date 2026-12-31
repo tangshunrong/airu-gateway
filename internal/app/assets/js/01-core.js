@@ -177,9 +177,23 @@ function fmtCompact(n) {
   const v = Number(n);
   if (!Number.isFinite(v)) return '—';
   const a = Math.abs(v);
-  if (a >= 1e8) return `${(v / 1e8).toFixed(1).replace(/\.0$/, '')}亿`;
-  if (a >= 1e4) return `${(v / 1e4).toFixed(1).replace(/\.0$/, '')}万`;
+  const zh = !state || state.lang === 'zh';
+  if (zh) {
+    if (a >= 1e8) return `${(v / 1e8).toFixed(1).replace(/\.0$/, '')}亿`;
+    if (a >= 1e4) return `${(v / 1e4).toFixed(1).replace(/\.0$/, '')}万`;
+    return fmtInt(v);
+  }
+  if (a >= 1e9) return `${(v / 1e9).toFixed(1).replace(/\.0$/, '')}B`;
+  if (a >= 1e6) return `${(v / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
+  if (a >= 1e4) return `${(v / 1e3).toFixed(1).replace(/\.0$/, '')}K`;
   return fmtInt(v);
+}
+function uiT(zh) {
+  if (!zh || (state && state.lang === 'zh')) return zh;
+  try {
+    const out = translateTextValue(zh);
+    return out || zh;
+  } catch (e) { return zh; }
 }
 function fmtScore(v) {
   return v == null || !Number.isFinite(Number(v)) ? '—' : Number(v).toFixed(3);
@@ -1051,7 +1065,7 @@ function logLineHtml(rec) {
   const b = logBadge(rec);
   const cls = rec.level === 'error' ? ' is-error' : (rec.level === 'warn' ? ' is-warn' : '');
   const ip = rec.ip || '-';
-  return `<div class="log-line${cls}"><div class="log-meta"><span class="log-time" title="日期时间">${esc(fmtLogTime(rec.ts || Date.now()))}</span><span class="log-ip mono" title="客户端 IP">${esc(ip)}</span></div><span class="log-badge ${esc(b.cls)}">${esc(b.text)}</span><span class="log-text">${esc(rec.text || rec.message || '')}</span></div>`;
+  return `<div class="log-line${cls}"><div class="log-meta"><span class="log-time" title="日期时间">${esc(fmtLogTime(rec.ts || Date.now()))}</span><span class="log-ip mono" title="客户端 IP">${esc(ip)}</span></div><span class="log-badge ${esc(b.cls)}">${esc(b.text)}</span><span class="log-text">${esc(translateLogText(rec.text || rec.message || ''))}</span></div>`;
 }
 
 function logsPageHtml() {

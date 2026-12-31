@@ -1782,6 +1782,25 @@
             }
           }
         },
+        "weightedRouting": {
+          "type": "object",
+          "description": "Strict proportional traffic distribution across upstreams using smooth weighted round-robin. When enabled, every upstream in upstreams must have a positive integer weight; load score, session affinity and prefix cache are ignored (cooling instances are skipped while healthy ones exist).",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "weights": {
+              "type": "object",
+              "description": "Upstream ID to positive integer weight map (1-1000000); every upstream in the model's upstreams must be present when enabled.",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000000
+              }
+            }
+          }
+        },
         "cacheTtlMs": {
           "type": "number",
           "description": "Per-model response cache TTL in milliseconds (0 = inherit cache.ttlMs)"

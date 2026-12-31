@@ -111,6 +111,14 @@ type CanaryConfig struct {
 	Header    string   `json:"header,omitempty"`
 }
 
+// WeightedRoutingConfig configures strict proportional traffic distribution across a model's upstreams.
+// When enabled, every upstream in the model's upstreams must have a positive integer weight and requests
+// are selected by smooth weighted round-robin instead of load-score scheduling.
+type WeightedRoutingConfig struct {
+	Enabled bool               `json:"enabled"`
+	Weights map[string]float64 `json:"weights"`
+}
+
 type CollectorConfig struct {
 	DirectIntervalMs   float64 `json:"directIntervalMs"`
 	DirectTimeoutMs    float64 `json:"directTimeoutMs"`
@@ -428,6 +436,8 @@ type ModelRoute struct {
 	CacheTtlMs float64 `json:"cacheTtlMs,omitempty"`
 	// CostRouting routes simple/complex prompts to different upstream subsets.
 	CostRouting CostRoutingConfig `json:"costRouting"`
+	// WeightedRouting strictly distributes requests across upstreams by configured integer weights.
+	WeightedRouting WeightedRoutingConfig `json:"weightedRouting"`
 	// Org optionally scopes this model route to an organization (tenant isolation).
 	Org string `json:"org,omitempty"`
 	// Regions orders cross-region failover tiers for this route's upstreams.
@@ -1548,6 +1558,38 @@ func normalizeRouteRules(raw any, label string, errs *[]string) []RouteRule {
 	return out
 }
 
+func normalizeWeightedRouting(raw any, label string, errs *[]string) WeightedRoutingConfig {
+	out := WeightedRoutingConfig{Weights: map[string]float64{}}
+	if raw == nil {
+		return out
+	}
+	m, ok := isMap(raw)
+	if !ok {
+		*errs = append(*errs, fmt.Sprintf("模型「%s」weightedRouting 必须是对象", label))
+		return out
+	}
+	if v, ok := m["enabled"].(bool); ok {
+		out.Enabled = v
+	}
+	rawW, exists := m["weights"]
+	if !exists || rawW == nil {
+		return out
+	}
+	wm, ok := isMap(rawW)
+	if !ok {
+		*errs = append(*errs, fmt.Sprintf("模型「%s」weightedRouting.weights 必须是对象（实例 ID → 权重）", label))
+		return out
+	}
+	for k, v := range wm {
+		id := strings.TrimSpace(k)
+		if id == "" {
+			continue
+		}
+		out.Weights[id] = numOr(v, math.NaN())
+	}
+	return out
+}
+
 func normalizeModel(raw any, index int, errs *[]string) (ModelRoute, bool) {
 	m, ok := isMap(raw)
 	if !ok {
@@ -1638,6 +1680,11 @@ func normalizeModel(raw any, index int, errs *[]string) (ModelRoute, bool) {
 			*errs = append(*errs, fmt.Sprintf("第 %d 个模型路由的 removeParams 必须是字符串数组", index+1))
 		}
 	}
+	weightedLabel := name
+	if weightedLabel == "" {
+		weightedLabel = fmt.Sprintf("第 %d 个模型路由", index+1)
+	}
+	weightedRouting := normalizeWeightedRouting(m["weightedRouting"], weightedLabel, errs)
 	canary := CanaryConfig{}
 	if cm, ok := isMap(m["canary"]); ok {
 		if v, ok := cm["enabled"].(bool); ok {
@@ -1706,6 +1753,7 @@ func normalizeModel(raw any, index int, errs *[]string) (ModelRoute, bool) {
 		Note:                  note,
 		MaxQueue:              maxQueue,
 		Canary:                canary,
+		WeightedRouting:       weightedRouting,
 		CacheTtlMs:            numOr(m["cacheTtlMs"], 0),
 		CostRouting:           normalizeCostRouting(m["costRouting"]),
 		Org:                   trimmed(m["org"]),
@@ -2900,6 +2948,34 @@ func ValidateConfig(cfg *Config) []string {
 					errors = append(errors, fmt.Sprintf("模型「%s」routeRules 引用了不存在的服务实例：%s", label, uid))
 				} else if !contains(model.Upstreams, uid) {
 					errors = append(errors, fmt.Sprintf("模型「%s」routeRules 引用的实例 %s 不在该模型的 upstreams 中", label, uid))
+				}
+			}
+		}
+		if model.WeightedRouting.Enabled || len(model.WeightedRouting.Weights) > 0 {
+			wrKeys := make([]string, 0, len(model.WeightedRouting.Weights))
+			for uid := range model.WeightedRouting.Weights {
+				wrKeys = append(wrKeys, uid)
+			}
+			sort.Strings(wrKeys)
+			for _, uid := range wrKeys {
+				w := model.WeightedRouting.Weights[uid]
+				if !contains(model.Upstreams, uid) {
+					errors = append(errors, fmt.Sprintf("模型「%s」weightedRouting 引用了不在该模型 upstreams 中的实例：%s", label, uid))
+					continue
+				}
+				if math.IsNaN(w) || math.IsInf(w, 0) || w != math.Trunc(w) || w < 1 || w > 1000000 {
+					errors = append(errors, fmt.Sprintf("模型「%s」weightedRouting 权重无效（实例 %s 的权重应为 1-1000000 的整数）", label, uid))
+				}
+			}
+			if model.WeightedRouting.Enabled {
+				missing := make([]string, 0)
+				for _, uid := range model.Upstreams {
+					if _, ok := model.WeightedRouting.Weights[uid]; !ok {
+						missing = append(missing, uid)
+					}
+				}
+				if len(missing) > 0 {
+					errors = append(errors, fmt.Sprintf("模型「%s」启用加权流量分配 weightedRouting 时必须为所有候选实例配置权重，缺少：%s", label, strings.Join(missing, "、")))
 				}
 			}
 		}

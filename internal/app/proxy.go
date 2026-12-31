@@ -1136,7 +1136,7 @@ func (g *Gateway) handleProxyRequest(w http.ResponseWriter, r *http.Request, raw
 	var lastRt *scheduler.Runtime
 	var lastResult *proxyResult
 	var lastUpstreamLimit string
-	hedgeEligible := cfg.Scheduler.Hedging.Enabled && !isStream && len(candidates) >= 2 && cacheKey == "" &&
+	hedgeEligible := cfg.Scheduler.Hedging.Enabled && !route.WeightedRouting.Enabled && !isStream && len(candidates) >= 2 && cacheKey == "" &&
 		!(cfg.Hooks.Enabled && cfg.Hooks.PostResponse.Enabled) &&
 		!(cfg.Guardrails.Moderation.Enabled && cfg.Guardrails.Moderation.CheckOutput)
 	hedgeAffinityID, hedgePrefixID := "", ""
@@ -1219,11 +1219,30 @@ func (g *Gateway) handleProxyRequest(w http.ResponseWriter, r *http.Request, raw
 			queueInfo = g.Pool.QueueSnapshot()
 		}
 		g.mu.Lock()
-		sel := g.Scheduler.Select(scheduler.SelectOptions{
-			Candidates: remaining, ReqTokens: tokens, Scheduler: schedCfg,
-			Now: time.Now().UnixMilli(), StaleAfterMs: cfg.Collector.StaleAfterMs,
-			AffinityID: affinityID, PrefixID: prefixID, QueueInfo: queueInfo, CandidateTier: candidateTier,
-		})
+		nowMs := time.Now().UnixMilli()
+		weightedRT := g.pickWeightedRuntime(remaining, candidateRoute, candidateTier, nowMs)
+		var sel *scheduler.Selection
+		weightedApplied := false
+		if weightedRT != nil {
+			sel = g.Scheduler.Select(scheduler.SelectOptions{
+				Candidates: []*scheduler.Runtime{weightedRT}, ReqTokens: tokens, Scheduler: schedCfg,
+				Now: nowMs, StaleAfterMs: cfg.Collector.StaleAfterMs, QueueInfo: queueInfo, CandidateTier: candidateTier,
+			})
+			if sel != nil {
+				sel.Reason = "weighted"
+				sel.PoolKind = "weighted"
+				sel.Affinity = false
+				sel.PrefixCache = false
+				weightedApplied = true
+			}
+		}
+		if sel == nil {
+			sel = g.Scheduler.Select(scheduler.SelectOptions{
+				Candidates: remaining, ReqTokens: tokens, Scheduler: schedCfg,
+				Now: nowMs, StaleAfterMs: cfg.Collector.StaleAfterMs,
+				AffinityID: affinityID, PrefixID: prefixID, QueueInfo: queueInfo, CandidateTier: candidateTier,
+			})
+		}
 		if sel == nil {
 			g.mu.Unlock()
 			break
@@ -1242,11 +1261,13 @@ func (g *Gateway) handleProxyRequest(w http.ResponseWriter, r *http.Request, raw
 		rt.Counters.Attempts++
 		rt.Counters.Tokens += int64(tokens)
 		g.mu.Unlock()
-		if affinityKey != "" {
-			g.Affinity.Set(affinityKey, rt.ID, time.Now().UnixMilli())
-		}
-		if prefixKey != "" && g.PrefixCache != nil && !sel.Cooling {
-			g.PrefixCache.Set(prefixKey, rt.ID, time.Now().UnixMilli())
+		if !weightedApplied {
+			if affinityKey != "" {
+				g.Affinity.Set(affinityKey, rt.ID, time.Now().UnixMilli())
+			}
+			if prefixKey != "" && g.PrefixCache != nil && !sel.Cooling {
+				g.PrefixCache.Set(prefixKey, rt.ID, time.Now().UnixMilli())
+			}
 		}
 		g.Stats.IncAttempt()
 

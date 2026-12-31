@@ -126,6 +126,8 @@ type Gateway struct {
 
 	listenerMu  sync.Mutex
 	clientMu    sync.Mutex
+	weightedMu  sync.Mutex
+	weightedRR  map[string]*weightedRRState
 	promClients map[string]*promClientEntry
 	upClients   map[string]*upClientEntry
 	oauthMu     sync.Mutex
