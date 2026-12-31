@@ -1,0 +1,146 @@
+groups:
+  - name: airu
+    rules:
+      - alert: AiruHighErrorRate
+        expr: |
+          sum(rate(airu_inference_requests_total{status=~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(airu_inference_requests_total[5m])), 1)
+          > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Airu inference 5xx ratio > 5%
+          description: "Error ratio is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+      - alert: AiruUpstreamCooling
+        expr: airu_upstream_cooling == 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Upstream {{ $labels.upstream }} is in failure cooldown"
+          description: "Gateway upstream {{ $labels.upstream }} has been cooling down for more than 2 minutes."
+
+      - alert: AiruUpstreamOverloaded
+        expr: airu_upstream_overloaded == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Upstream {{ $labels.upstream }} is overloaded"
+          description: "Upstream {{ $labels.upstream }} has been above overload thresholds for 5 minutes."
+
+      - alert: AiruPoolQueueBacklog
+        expr: airu_upstream_pool_queued > 20
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Dynamic pool queue backlog on {{ $labels.upstream }}"
+          description: "{{ $value }} requests are waiting in the dynamic pool queue."
+
+      - alert: AiruRateLimitSpike
+        expr: sum(rate(airu_rate_limited_total[5m])) > 5
+        for: 5m
+        labels:
+          severity: info
+        annotations:
+          summary: "High rate-limit / budget rejection rate"
+          description: "{{ $value | humanize }} rejections/sec over the last 5 minutes."
+
+      - alert: AiruGuardrailBlockSpike
+        expr: sum(rate(airu_guardrail_hits_total{action="block"}[5m])) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Guardrail/hook blocks are elevated"
+          description: "{{ $value | humanize }} blocks/sec over the last 5 minutes."
+
+      - alert: AiruConfigReloadFailures
+        expr: increase(airu_config_reloads_total{result="failure"}[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Airu config reload failed"
+          description: "At least one configuration apply failed in the last 10 minutes."
+
+      - alert: AiruHighGoroutines
+        expr: airu_go_goroutines > 5000
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Airu goroutine count is high"
+          description: "{{ $value }} goroutines for 10 minutes; check for leaked connections or slow upstreams."
+
+      - alert: AiruRedisCacheErrors
+        expr: increase(airu_cache_misses_total[5m]) > 0 and on() (airu_cache_entries == 0)
+        for: 10m
+        labels:
+          severity: info
+        annotations:
+          summary: "Response cache is not retaining entries"
+          description: "Cache misses with zero entries; verify cache.enabled / Redis availability."
+
+      - alert: AiruJWTJWKSFetchFailures
+        expr: increase(airu_jwt_jwks_fetches_total{result="failure"}[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Inference JWT JWKS refresh failed"
+          description: "At least one JWKS fetch failed in the last 10 minutes; verify jwksUrl reachability and key rotation."
+
+      - alert: AiruJWTJWKSStale
+        expr: airu_jwt_jwks_keys > 0 and (time() - airu_jwt_jwks_last_success_timestamp_seconds) > 900
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Inference JWT JWKS cache is stale"
+          description: "No successful JWKS refresh for more than 15 minutes; new signing keys may be rejected."
+
+      - alert: AiruJWTVerificationFailures
+        expr: |
+          sum(rate(airu_jwt_verifications_total{result="failure"}[5m]))
+          /
+          clamp_min(sum(rate(airu_jwt_verifications_total[5m])), 1)
+          > 0.2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elevated inference JWT verification failures"
+          description: "{{ $value | humanizePercentage }} of inference JWT verifications failed over 5 minutes."
+
+      - alert: AiruModelDiscoveryFailures
+        expr: |
+          count(time() - airu_model_discovery_last_success_timestamp_seconds > 600)
+          /
+          clamp_min(count(airu_model_discovery_last_success_timestamp_seconds), 1)
+          > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Model discovery failing on more than half of upstreams"
+          description: "{{ $value | humanizePercentage }} of discovered upstreams have not refreshed successfully for 10 minutes."
+
+      - alert: AiruDistributedStateErrors
+        expr: increase(airu_distributed_errors_total[10m]) > 5
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis distributed state errors"
+          description: "More than 5 Redis errors in 10 minutes (rate limits, spend accounting, revocation, or org limits may be stale)."
+
+      - alert: AiruClusterNoLeader
+        expr: (max(airu_cluster_leader_enabled) == 1) and (max(airu_cluster_leader) == 0)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "No Airu replica holds the cluster leader lease"
+          description: "Leader election is enabled but no replica reports leadership for 2 minutes; check Redis connectivity."

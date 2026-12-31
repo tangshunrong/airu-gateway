@@ -1,0 +1,209 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="900" viewBox="0 0 1360 900" font-family="'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#059669"/>
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d97706"/>
+    </marker>
+    <style>
+      .title { font-size: 26px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-size: 13px; fill: #64748b; }
+      .box-title { font-size: 14px; font-weight: 700; fill: #0f172a; }
+      .box-text { font-size: 9.4px; fill: #475569; }
+      .small { font-size: 8.9px; fill: #64748b; }
+      .group-title { font-size: 13px; font-weight: 700; fill: #1e3a8a; letter-spacing: .3px; }
+      .group-title-green { font-size: 13px; font-weight: 700; fill: #065f46; letter-spacing: .3px; }
+      .group-title-amber { font-size: 13px; font-weight: 700; fill: #92400e; letter-spacing: .3px; }
+    </style>
+  </defs>
+
+  <rect width="1360" height="900" fill="#f8fafc"/>
+  <text x="32" y="40" class="title">Airu Architecture</text>
+  <text x="32" y="62" class="subtitle">Single Go binary · OpenAI-compatible inference gateway · metrics-aware scheduling &amp; backpressure · embedded console · optional HA cluster</text>
+
+  <!-- Clients -->
+  <rect x="24" y="104" width="176" height="330" rx="12" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="40" y="132" class="box-title">Clients</text>
+  <rect x="40" y="148" width="144" height="48" rx="8" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="52" y="170" class="box-text">OpenAI SDK</text>
+  <text x="52" y="187" class="small">/v1/chat/completions</text>
+  <rect x="40" y="208" width="144" height="44" rx="8" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="52" y="227" class="box-text">HTTP / curl / apps</text>
+  <text x="52" y="243" class="small">SSE streams</text>
+  <rect x="40" y="264" width="144" height="44" rx="8" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="52" y="283" class="box-text">Operators / CI</text>
+  <text x="52" y="299" class="small">/api · /metrics</text>
+  <rect x="40" y="322" width="144" height="90" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="4 3"/>
+  <text x="52" y="343" class="small">Auth options</text>
+  <text x="52" y="360" class="small">• gateway API keys (airu_…)</text>
+  <text x="52" y="376" class="small">• session login for console</text>
+  <text x="52" y="392" class="small">• optional upstream auth</text>
+
+  <!-- Airu container -->
+  <rect x="232" y="104" width="700" height="730" rx="14" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+  <text x="250" y="134" class="group-title">Airu — single Go binary (standard library only)</text>
+  <text x="250" y="153" class="small">Hot-reload config.json · embedded dashboard assets · zero external DB/cache/MQ required</text>
+
+  <!-- Data plane -->
+  <rect x="248" y="170" width="668" height="306" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="262" y="193" class="group-title">DATA PLANE</text>
+
+  <!-- Row 1: listeners + edge + scheduler -->
+  <rect x="262" y="208" width="194" height="102" rx="9" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="274" y="229" class="box-title">① Listeners &amp; Routing</text>
+  <text x="274" y="247" class="box-text">/v1/* multi-port per-model isolation</text>
+  <text x="274" y="263" class="box-text">model → multiple upstream candidates</text>
+  <text x="274" y="279" class="box-text">upstreamModel rewrite</text>
+  <text x="274" y="295" class="box-text">/v1/models served locally</text>
+
+  <rect x="476" y="208" width="204" height="102" rx="9" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="488" y="229" class="box-title">② Edge Policy</text>
+  <text x="488" y="247" class="box-text">API Key check (optional)</text>
+  <text x="488" y="263" class="box-text">IP blocks / low-priority IPs</text>
+  <text x="488" y="279" class="box-text">RPM / TPM / concurrency / quotas</text>
+  <text x="488" y="295" class="box-text">VIP priority + capacity reserve</text>
+
+  <rect x="700" y="208" width="200" height="102" rx="9" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="712" y="229" class="box-title">③ Metrics-Aware Scheduler</text>
+  <text x="712" y="247" class="box-text">Load score: KV / waiting / running</text>
+  <text x="712" y="263" class="box-text">Accelerator / VRAM / temp / tokens</text>
+  <text x="712" y="279" class="box-text">Session affinity · overload avoidance</text>
+  <text x="712" y="295" class="box-text">Pre-first-byte retry · cooldown</text>
+
+  <!-- Row 2: dynamic pool + proxy -->
+  <rect x="262" y="332" width="310" height="124" rx="9" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="274" y="353" class="box-title">④ Dynamic Connection Pool</text>
+  <text x="274" y="372" class="box-text">Effective concurrency = min(adaptiveLimit, healthCap, max)</text>
+  <text x="274" y="388" class="box-text">Scale by machines (perMachine × machineCount)</text>
+  <text x="274" y="404" class="box-text">FIFO queue · per-model maxQueue · queue timeout</text>
+  <text x="274" y="420" class="box-text">Engine overload → hold admission (overloadConcurrency)</text>
+  <text x="274" y="436" class="box-text">VIP &gt; regular &gt; low-priority IP; regular reserve</text>
+
+  <rect x="590" y="332" width="310" height="124" rx="9" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="602" y="353" class="box-title">⑤ OpenAI-Compatible Proxy</text>
+  <text x="602" y="372" class="box-text">/v1/* pass-through · per-chunk SSE flush · TTFT stats</text>
+  <text x="602" y="388" class="box-text">Client disconnect cancels upstream immediately</text>
+  <text x="602" y="404" class="box-text">Custom headers / Host / SNI / TLS options</text>
+  <text x="602" y="420" class="box-text">Errors normalized to OpenAI-style JSON</text>
+  <text x="602" y="436" class="box-text">X-Gateway-* debug response headers</text>
+
+  <!-- Arrows data plane -->
+  <line x1="456" y1="258" x2="476" y2="258" stroke="#2563eb" stroke-width="2" marker-end="url(#arrowBlue)"/>
+  <line x1="680" y1="258" x2="700" y2="258" stroke="#2563eb" stroke-width="2" marker-end="url(#arrowBlue)"/>
+  <path d="M 800 310 L 800 321 L 417 321 L 417 332" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arrowBlue)"/>
+  <line x1="572" y1="394" x2="590" y2="394" stroke="#2563eb" stroke-width="2" marker-end="url(#arrowBlue)"/>
+
+  <!-- Control plane -->
+  <rect x="248" y="492" width="668" height="326" rx="10" fill="#f0fdf4" stroke="#bbf7d0"/>
+  <text x="262" y="515" class="group-title-green">CONTROL PLANE &amp; OBSERVABILITY</text>
+
+  <rect x="262" y="530" width="152" height="104" rx="9" fill="#ffffff" stroke="#86efac"/>
+  <text x="274" y="550" class="box-title">Config Store</text>
+  <text x="274" y="568" class="box-text">config.json + .bak</text>
+  <text x="274" y="584" class="box-text">Atomic writes · hot reload</text>
+  <text x="274" y="600" class="box-text">Rollback · role redaction</text>
+
+  <rect x="426" y="530" width="152" height="104" rx="9" fill="#ffffff" stroke="#86efac"/>
+  <text x="438" y="550" class="box-title">Auth &amp; RBAC</text>
+  <text x="438" y="568" class="box-text">viewer / admin / superuser</text>
+  <text x="438" y="584" class="box-text">PBKDF2 passwords · MFA</text>
+  <text x="438" y="600" class="box-text">four-factor policy</text>
+  <text x="438" y="616" class="box-text">HMAC-signed sessions</text>
+
+  <rect x="590" y="530" width="152" height="104" rx="9" fill="#ffffff" stroke="#86efac"/>
+  <text x="602" y="550" class="box-title">API Key Store</text>
+  <text x="602" y="568" class="box-text">api-keys.json (SHA-256)</text>
+  <text x="602" y="584" class="box-text">Expiry · revocation</text>
+  <text x="602" y="600" class="box-text">plaintext only at creation</text>
+  <text x="602" y="616" class="box-text">enforce-auth toggle</text>
+
+  <rect x="754" y="530" width="148" height="104" rx="9" fill="#ffffff" stroke="#86efac"/>
+  <text x="766" y="550" class="box-title">Audit Log</text>
+  <text x="766" y="568" class="box-text">audit.jsonl · hash chain</text>
+  <text x="766" y="584" class="box-text">Login / password / config</text>
+  <text x="766" y="600" class="box-text">API Key / cluster sync</text>
+  <text x="766" y="616" class="box-text">Org-scoped audit query</text>
+
+  <rect x="262" y="648" width="194" height="76" rx="9" fill="#ffffff" stroke="#86efac"/>
+  <text x="274" y="669" class="box-title">Prometheus /metrics</text>
+  <text x="274" y="686" class="box-text">Request/duration/TTFT histograms</text>
+  <text x="274" y="702" class="box-text">Upstream load · pool · rate limits</text>
+
+  <rect x="468" y="648" width="194" height="76" rx="9" fill="#ffffff" stroke="#86efac"/>
+  <text x="480" y="669" class="box-title">OpenTelemetry Trace</text>
+  <text x="480" y="686" class="box-text">W3C traceparent pass-through</text>
+  <text x="480" y="702" class="box-text">OTLP/HTTP JSON export</text>
+
+  <rect x="674" y="648" width="228" height="76" rx="9" fill="#ffffff" stroke="#86efac"/>
+  <text x="686" y="669" class="box-title">Embedded Dashboard</text>
+  <text x="686" y="686" class="box-text">Dashboard / logs / reports / API Keys</text>
+  <text x="686" y="702" class="box-text">Audit · models · upstreams · settings</text>
+
+  <rect x="262" y="738" width="310" height="68" rx="9" fill="#ffffff" stroke="#86efac"/>
+  <text x="274" y="758" class="box-title">Cluster Control-Plane Sync (optional)</text>
+  <text x="274" y="775" class="box-text">HMAC-signed snapshots · config / API Key / auth-state</text>
+  <text x="274" y="790" class="box-text">logout revocation broadcast · signed sessions</text>
+
+  <rect x="584" y="738" width="318" height="68" rx="9" fill="#ffffff" stroke="#86efac"/>
+  <text x="596" y="758" class="box-title">Collector (optional metrics)</text>
+  <text x="596" y="775" class="box-text">Direct /metrics or Prometheus PromQL templates</text>
+  <text x="596" y="790" class="box-text">machine count resolved automatically</text>
+
+  <!-- Upstreams -->
+  <rect x="970" y="104" width="330" height="430" rx="14" fill="#ffffff" stroke="#059669" stroke-width="2"/>
+  <text x="988" y="134" class="group-title-green">OpenAI-Compatible Upstreams</text>
+  <text x="988" y="153" class="small">OpenAI-compatible engines, gateways &amp; cloud APIs</text>
+
+  <rect x="988" y="176" width="298" height="96" rx="9" fill="#ecfdf5" stroke="#86efac"/>
+  <text x="1002" y="199" class="box-title">Instance A — 8 machines</text>
+  <text x="1002" y="217" class="box-text">per-machine concurrency 8 → 64</text>
+  <text x="1002" y="233" class="box-text">queue cap 100/machine → 800</text>
+  <text x="1002" y="249" class="box-text">waiting threshold 4/machine → 32</text>
+  <text x="1002" y="264" class="small">machineCount=8 (auto or explicit)</text>
+
+  <rect x="988" y="288" width="298" height="80" rx="9" fill="#ecfdf5" stroke="#86efac"/>
+  <text x="1002" y="311" class="box-title">Instance B — 4 machines</text>
+  <text x="1002" y="329" class="box-text">same per-machine policy → 32</text>
+  <text x="1002" y="345" class="box-text">queue cap → 400 · waiting threshold → 16</text>
+
+  <rect x="988" y="384" width="298" height="72" rx="9" fill="#ecfdf5" stroke="#86efac"/>
+  <text x="1002" y="407" class="box-title">Instance C — 1 node / API</text>
+  <text x="1002" y="425" class="box-text">OpenAI-compatible endpoint</text>
+  <text x="1002" y="441" class="box-text">metrics optional (fallback to local estimate)</text>
+
+  <rect x="988" y="472" width="298" height="46" rx="9" fill="#f0fdf4" stroke="#86efac" stroke-dasharray="4 3"/>
+  <text x="1002" y="490" class="box-text">Dynamic pool caps requests per instance</text>
+  <text x="1002" y="505" class="small">Each replica shapes its own outbound pool</text>
+
+  <!-- Metrics sources -->
+  <rect x="970" y="556" width="330" height="278" rx="14" fill="#ffffff" stroke="#d97706" stroke-width="1.8"/>
+  <text x="988" y="585" class="group-title-amber">Metrics &amp; Telemetry (optional)</text>
+  <rect x="988" y="602" width="298" height="94" rx="9" fill="#fffbeb" stroke="#fcd34d"/>
+  <text x="1002" y="624" class="box-title">Engine /metrics or Prometheus</text>
+  <text x="1002" y="642" class="box-text">running / waiting / KV cache</text>
+  <text x="1002" y="658" class="box-text">accelerator util / memory / temperature</text>
+  <text x="1002" y="674" class="small">custom template · labels &amp; PromQL configurable</text>
+
+  <rect x="988" y="712" width="298" height="96" rx="9" fill="#fffbeb" stroke="#fcd34d"/>
+  <text x="1002" y="734" class="box-title">OTLP Collector / Prometheus</text>
+  <text x="1002" y="752" class="box-text">scrape /metrics · receive /v1/traces</text>
+  <text x="1002" y="768" class="box-text">dashboards · alerts · trace analysis</text>
+  <text x="1002" y="784" class="small">metricsRequireAuth / sampleRate configurable</text>
+
+  <!-- Main arrows -->
+  <line x1="200" y1="250" x2="232" y2="250" stroke="#475569" stroke-width="2.2" marker-end="url(#arrow)"/>
+  <line x1="200" y1="340" x2="232" y2="340" stroke="#475569" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <line x1="932" y1="394" x2="968" y2="394" stroke="#059669" stroke-width="2.2" marker-end="url(#arrowGreen)"/>
+  <line x1="970" y1="420" x2="934" y2="420" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+  <line x1="970" y1="640" x2="934" y2="640" stroke="#d97706" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#arrowAmber)"/>
+  <line x1="932" y1="744" x2="968" y2="744" stroke="#d97706" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#arrowAmber)"/>
+
+  <text x="32" y="882" class="small">Data plane: request → policy → scheduler → dynamic pool → OpenAI-compatible upstream. Control plane: hot-reload config, keys, audit, metrics/traces and optional cluster sync. Metric collection is optional; upstreams without metrics fall back to local estimates/polling.</text>
+</svg>

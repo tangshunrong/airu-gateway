@@ -1,0 +1,2992 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://airu.example/schemas/config-v1.json",
+  "title": "Airu configuration (schema version 1)",
+  "description": "JSON Schema for Airu config.json. Every field is optional; omitted fields are filled with documented defaults by config normalization. Unknown fields are ignored by the normalizer, so the schema keeps additionalProperties=true for forward compatibility.",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Config schema version emitted by the gateway (currently 1)."
+    },
+    "auth": {
+      "$ref": "#/$defs/auth"
+    },
+    "scheduler": {
+      "$ref": "#/$defs/scheduler"
+    },
+    "collector": {
+      "$ref": "#/$defs/collector"
+    },
+    "proxy": {
+      "$ref": "#/$defs/proxy"
+    },
+    "logging": {
+      "$ref": "#/$defs/logging"
+    },
+    "watchdog": {
+      "$ref": "#/$defs/watchdog"
+    },
+    "affinity": {
+      "$ref": "#/$defs/affinity"
+    },
+    "dynamicPool": {
+      "$ref": "#/$defs/dynamicPool"
+    },
+    "rateLimit": {
+      "$ref": "#/$defs/rateLimit"
+    },
+    "report": {
+      "$ref": "#/$defs/report"
+    },
+    "ipBlock": {
+      "$ref": "#/$defs/ipBlock"
+    },
+    "lowPriorityIps": {
+      "$ref": "#/$defs/lowPriorityIps"
+    },
+    "vip": {
+      "$ref": "#/$defs/vip"
+    },
+    "observability": {
+      "$ref": "#/$defs/observability"
+    },
+    "apiKeys": {
+      "$ref": "#/$defs/apiKeys"
+    },
+    "timeSchedule": {
+      "$ref": "#/$defs/timeSchedule"
+    },
+    "cluster": {
+      "$ref": "#/$defs/cluster"
+    },
+    "listeners": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "$ref": "#/$defs/listener"
+      }
+    },
+    "datasources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/datasource"
+      }
+    },
+    "upstreams": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/upstream"
+      }
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/modelRoute"
+      }
+    },
+    "cors": {
+      "$ref": "#/$defs/cors"
+    },
+    "cache": {
+      "$ref": "#/$defs/cache"
+    },
+    "hooks": {
+      "$ref": "#/$defs/hooks"
+    },
+    "guardrails": {
+      "$ref": "#/$defs/guardrails"
+    },
+    "teams": {
+      "$ref": "#/$defs/teams"
+    },
+    "securityHeaders": {
+      "$ref": "#/$defs/securityHeaders"
+    },
+    "sso": {
+      "$ref": "#/$defs/sso"
+    },
+    "encryption": {
+      "$ref": "#/$defs/encryption"
+    },
+    "organizations": {
+      "$ref": "#/$defs/organizations"
+    },
+    "oidc": {
+      "$ref": "#/$defs/oidc"
+    },
+    "ldap": {
+      "$ref": "#/$defs/ldap"
+    },
+    "jwtAuth": {
+      "$ref": "#/$defs/jwtAuth"
+    },
+    "distributed": {
+      "$ref": "#/$defs/distributed"
+    },
+    "billing": {
+      "$ref": "#/$defs/billing"
+    },
+    "modelDiscovery": {
+      "$ref": "#/$defs/modelDiscovery"
+    },
+    "mfaPolicy": {
+      "$ref": "#/$defs/mfaPolicy"
+    }
+  },
+  "$defs": {
+    "auth": {
+      "type": "object",
+      "description": "Optional bootstrap credentials stored in config.json. Prefer AIRU_ADMIN_PASSWORD / AIRU_SUPER_PASSWORD env vars or first-run random passwords instead of plaintext values here.",
+      "properties": {
+        "adminUser": {
+          "type": "string",
+          "default": "admin"
+        },
+        "adminPassword": {
+          "type": "string",
+          "description": "Plaintext bootstrap password; startup logs a security warning when set."
+        },
+        "superUser": {
+          "type": "string",
+          "default": "superadmin"
+        },
+        "superPassword": {
+          "type": "string",
+          "description": "Plaintext bootstrap password; startup logs a security warning when set."
+        },
+        "users": {
+          "type": "array",
+          "description": "Static local users (role, optional org/permissions); passwords sealed at rest when encryption is enabled.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "username": {
+                "type": "string"
+              },
+              "password": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "admin",
+                  "org_admin",
+                  "superuser"
+                ]
+              },
+              "org": {
+                "type": "string"
+              },
+              "permissions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "disabled": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "weights": {
+      "type": "object",
+      "properties": {
+        "kvCache": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 1.0
+        },
+        "waiting": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 1.0
+        },
+        "running": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 0.4
+        },
+        "npuUtil": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 0.5
+        },
+        "npuHbm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 0.4
+        },
+        "npuTemp": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 0.3
+        },
+        "inflight": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 1.0
+        },
+        "queue": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 0.8,
+          "description": "Weight for gateway dynamic-pool pressure: (active+queued)/(limit+queued)."
+        },
+        "prefixCache": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 0.15,
+          "description": "Penalty weight for low engine prefix-cache hit rate: weight*(1-hitRate). Omitted when metric is unavailable."
+        }
+      }
+    },
+    "scheduler": {
+      "type": "object",
+      "description": "Metric-aware load score and retry policy. Fields named npu* are vendor-neutral accelerator metric weights/thresholds.",
+      "properties": {
+        "weights": {
+          "$ref": "#/$defs/weights"
+        },
+        "fullScale": {
+          "type": "object",
+          "properties": {
+            "waiting": {
+              "type": "number",
+              "minimum": 1,
+              "default": 4,
+              "maximum": 1000000
+            },
+            "running": {
+              "type": "number",
+              "minimum": 1,
+              "default": 32,
+              "maximum": 1000000
+            }
+          }
+        },
+        "thresholds": {
+          "type": "object",
+          "properties": {
+            "kvCache": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 90
+            },
+            "waiting": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 2
+            },
+            "npuUtil": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 95
+            },
+            "npuHbm": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 95
+            },
+            "npuTemp": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 90
+            }
+          }
+        },
+        "tempWarn": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 200,
+          "default": 80
+        },
+        "inflightTokenCapacity": {
+          "type": "number",
+          "minimum": 1000,
+          "default": 131072,
+          "maximum": 100000000
+        },
+        "longContextThreshold": {
+          "type": "number",
+          "minimum": 0,
+          "default": 16000,
+          "maximum": 100000000
+        },
+        "maxAttempts": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 8,
+          "default": 2
+        },
+        "retryOnStatuses": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599
+          },
+          "default": [
+            502,
+            503,
+            504
+          ]
+        },
+        "failureCooldownMs": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 600000,
+          "default": 3000
+        },
+        "prefixCache": {
+          "type": "object",
+          "description": "Soft prefix-cache-aware routing (opt-in, disabled by default). Maps prompt-prefix SHA-256 to the last healthy upstream with a score bonus; never sticks to overloaded/cooling upstreams and never overrides hard session affinity.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "ttlMs": {
+              "type": "number",
+              "minimum": 1000,
+              "maximum": 86400000,
+              "default": 600000
+            },
+            "maxEntries": {
+              "type": "number",
+              "minimum": 100,
+              "maximum": 1000000,
+              "default": 20000
+            },
+            "prefixChars": {
+              "type": "number",
+              "minimum": 32,
+              "maximum": 32768,
+              "default": 1024
+            },
+            "minChars": {
+              "type": "number",
+              "minimum": 16,
+              "maximum": 32768,
+              "default": 128
+            },
+            "weight": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10,
+              "default": 0.5
+            }
+          }
+        },
+        "smartRouting": {
+          "type": "object",
+          "description": "Latency/cost-aware scoring and error-rate outlier ejection.",
+          "properties": {
+            "latencyWeight": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "default": 0
+            },
+            "costWeight": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "default": 0
+            },
+            "outlierEnabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "outlierWindow": {
+              "type": "number",
+              "minimum": 2,
+              "maximum": 1000,
+              "default": 20
+            },
+            "outlierErrorRate": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "outlierMinRequests": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 5
+            },
+            "outlierCooldownMs": {
+              "type": "number",
+              "minimum": 100,
+              "maximum": 3600000,
+              "default": 30000
+            },
+            "sloWeight": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "default": 0
+            },
+            "sloAutoWeight": {
+              "type": "boolean",
+              "default": false
+            },
+            "sloMinSamples": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 3
+            }
+          }
+        },
+        "hedging": {
+          "type": "object",
+          "description": "Same-request hedging across candidate upstreams (non-streaming).",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "delayMs": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 60000,
+              "default": 500
+            },
+            "maxParallel": {
+              "type": "number",
+              "minimum": 2,
+              "maximum": 4,
+              "default": 2
+            }
+          }
+        }
+      }
+    },
+    "collector": {
+      "type": "object",
+      "properties": {
+        "directIntervalMs": {
+          "type": "number",
+          "minimum": 200,
+          "maximum": 60000,
+          "default": 1000
+        },
+        "directTimeoutMs": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 30000,
+          "default": 2000
+        },
+        "promIntervalMs": {
+          "type": "number",
+          "minimum": 500,
+          "maximum": 60000,
+          "default": 2500
+        },
+        "promQueryTimeoutMs": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 30000,
+          "default": 3000
+        },
+        "staleAfterMs": {
+          "type": "number",
+          "minimum": 1000,
+          "maximum": 600000,
+          "default": 10000
+        }
+      }
+    },
+    "proxy": {
+      "type": "object",
+      "properties": {
+        "maxBodyBytes": {
+          "type": "number",
+          "minimum": 1024,
+          "maximum": 1073741824,
+          "default": 16777216
+        },
+        "connectTimeoutMs": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 60000,
+          "default": 3000
+        },
+        "upstreamIdleTimeoutMs": {
+          "type": "number",
+          "minimum": 1000,
+          "maximum": 3600000,
+          "default": 600000
+        },
+        "maxSocketsPerHost": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100000,
+          "default": 500
+        }
+      }
+    },
+    "logging": {
+      "type": "object",
+      "properties": {
+        "ringSize": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 100000,
+          "default": 3000
+        },
+        "stdout": {
+          "type": "boolean",
+          "default": true
+        },
+        "flushIntervalMs": {
+          "type": "number",
+          "minimum": 50,
+          "maximum": 5000,
+          "default": 200
+        },
+        "maxStreamClients": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 20
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "text",
+            "json"
+          ],
+          "default": "text",
+          "description": "Console log line format."
+        },
+        "level": {
+          "type": "string",
+          "enum": [
+            "debug",
+            "info",
+            "warn",
+            "error"
+          ],
+          "default": "info",
+          "description": "Minimum level kept in the ring buffer/console/SSE."
+        },
+        "accessLog": {
+          "type": "boolean",
+          "default": true,
+          "description": "Emit route/done/retry access records to the main ring buffer, console and SSE."
+        },
+        "accessFile": {
+          "type": "string",
+          "default": "",
+          "description": "Optional relative path under dataDir for a dedicated JSONL access log (rotated at 50MB). Set accessLog=false for pure separation."
+        }
+      }
+    },
+    "watchdog": {
+      "type": "object",
+      "properties": {
+        "intervalMs": {
+          "type": "number",
+          "minimum": 500,
+          "maximum": 60000,
+          "default": 2000
+        },
+        "maxRssMb": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 65536,
+          "default": 2048
+        },
+        "eventLoopLagWarnMs": {
+          "type": "number",
+          "minimum": 200,
+          "maximum": 60000,
+          "default": 1500
+        },
+        "unhealthyThreshold": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 3
+        }
+      }
+    },
+    "affinity": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "ttlMs": {
+          "type": "number",
+          "minimum": 1000,
+          "maximum": 86400000,
+          "default": 1800000
+        },
+        "maxEntries": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 1000000,
+          "default": 20000
+        },
+        "headers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "x-session-id",
+            "x-conversation-id",
+            "x-chat-id",
+            "x-session-affinity"
+          ]
+        },
+        "bodyFields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "contentHash": {
+          "type": "boolean",
+          "default": true
+        },
+        "streamOnly": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "dynamicPool": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "perMachine": {
+          "type": "boolean",
+          "default": true
+        },
+        "minConcurrency": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 2000,
+          "default": 4
+        },
+        "maxConcurrency": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2000,
+          "default": 0
+        },
+        "initialConcurrency": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2000,
+          "default": 0
+        },
+        "overloadConcurrency": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2000,
+          "default": 1
+        },
+        "decreaseFactor": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 0.99,
+          "default": 0.5
+        },
+        "recoveryIntervalMs": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 600000,
+          "default": 2000
+        },
+        "recoveryStep": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2000,
+          "default": 0
+        },
+        "queueTimeoutMs": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3600000,
+          "default": 30000
+        },
+        "maxQueue": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000,
+          "default": 2000
+        },
+        "metricPressure": {
+          "type": "boolean",
+          "default": true
+        },
+        "pressureStart": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.95,
+          "default": 0.6
+        }
+      }
+    },
+    "rateLimit": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "keyHeaders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "authorization",
+            "x-api-key",
+            "x-user-id"
+          ]
+        },
+        "keyFallbackToIp": {
+          "type": "boolean",
+          "default": true
+        },
+        "windowMs": {
+          "type": "number",
+          "minimum": 1000,
+          "maximum": 3600000,
+          "default": 60000
+        },
+        "rpmPerKey": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "rpmGlobal": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "tpmPerKey": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "tpmGlobal": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "concurrencyPerKey": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "concurrencyGlobal": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "maxPromptTokens": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "maxOutputTokens": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "dailyRequestsPerKey": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "dailyRequestsGlobal": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "dailyTokensPerKey": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "dailyTokensGlobal": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "monthlyRequestsPerKey": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "monthlyRequestsGlobal": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "monthlyTokensPerKey": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "monthlyTokensGlobal": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        }
+      }
+    },
+    "report": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "sampleIntervalMs": {
+          "type": "number",
+          "minimum": 1000,
+          "maximum": 60000,
+          "default": 5000
+        },
+        "historyHours": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 168,
+          "default": 24
+        },
+        "maxSessions": {
+          "type": "number",
+          "minimum": 5,
+          "maximum": 200,
+          "default": 20
+        },
+        "maxSessionHours": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 72,
+          "default": 12
+        },
+        "autoPeakEnabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "autoPeakWindows": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^\\d{1,2}:\\d{2}\\s*-\\s*\\d{1,2}:\\d{2}$"
+          }
+        }
+      }
+    },
+    "ipBlock": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "rules": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "type": "string"
+          },
+          "description": "IPs, CIDRs or ranges; matching clients are disconnected silently."
+        }
+      }
+    },
+    "lowPriorityIps": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "rules": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "type": "string"
+          },
+          "description": "IPs, CIDRs or ranges scheduled after normal traffic."
+        }
+      }
+    },
+    "vip": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "tokens": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "type": "string"
+          }
+        },
+        "bypassRateLimit": {
+          "type": "boolean",
+          "default": true
+        },
+        "bypassTokenCaps": {
+          "type": "boolean",
+          "default": true
+        },
+        "poolPriority": {
+          "type": "boolean",
+          "default": true
+        },
+        "poolReserve": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "default": 2
+        }
+      }
+    },
+    "tracing": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "otlpEndpoint": {
+          "type": "string",
+          "description": "OTLP/HTTP base URL (e.g. http://collector:4318); /v1/traces is appended automatically."
+        },
+        "sampleRate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1.0
+        },
+        "serviceName": {
+          "type": "string",
+          "maxLength": 128,
+          "default": "airu"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Extra headers sent to the OTLP collector (e.g. Authorization)."
+        },
+        "insecure": {
+          "type": "boolean",
+          "default": false,
+          "description": "Skip TLS certificate verification for the OTLP collector."
+        },
+        "tlsCaFile": {
+          "type": "string",
+          "default": "",
+          "description": "Custom CA PEM file for the OTLP collector."
+        },
+        "timeoutMs": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 60000,
+          "default": 5000
+        },
+        "batchSize": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 2048,
+          "default": 128
+        },
+        "flushIntervalMs": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 60000,
+          "default": 2000
+        },
+        "maxQueueSize": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100000,
+          "default": 512
+        },
+        "retryMax": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 3
+        },
+        "retryBackoffMs": {
+          "type": "number",
+          "minimum": 10,
+          "maximum": 10000,
+          "default": 200
+        }
+      }
+    },
+    "observability": {
+      "type": "object",
+      "properties": {
+        "metricsEnabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "metricsPath": {
+          "type": "string",
+          "pattern": "^/",
+          "default": "/metrics"
+        },
+        "metricsRequireAuth": {
+          "type": "boolean",
+          "default": false
+        },
+        "tracing": {
+          "$ref": "#/$defs/tracing"
+        },
+        "audit": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "maxEntries": {
+              "type": "number",
+              "minimum": 100,
+              "maximum": 100000,
+              "default": 5000
+            },
+            "maxFileMb": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 20
+            },
+            "ship": {
+              "type": "object",
+              "description": "Asynchronous buffered shipping of audit entries to an external webhook or Syslog (RFC5424) collector.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "webhook",
+                    "syslog"
+                  ],
+                  "default": "webhook"
+                },
+                "url": {
+                  "type": "string",
+                  "default": "",
+                  "description": "Webhook http(s) URL, or syslog host:port / udp://host:port / tcp://host:port."
+                },
+                "protocol": {
+                  "type": "string",
+                  "enum": [
+                    "udp",
+                    "tcp"
+                  ],
+                  "default": "udp"
+                },
+                "timeoutMs": {
+                  "type": "number",
+                  "minimum": 100,
+                  "maximum": 30000,
+                  "default": 2000
+                },
+                "headers": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "Extra HTTP headers for webhook shipping."
+                }
+              }
+            }
+          }
+        },
+        "pprofEnabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Expose authenticated /debug/pprof profiles (admin/superuser only)."
+        }
+      }
+    },
+    "apiKeys": {
+      "type": "object",
+      "properties": {
+        "requireForInference": {
+          "type": "boolean",
+          "default": false,
+          "description": "Require a gateway-issued API key on /v1/*."
+        },
+        "forwardClientKey": {
+          "type": "boolean",
+          "default": false,
+          "description": "Forward the gateway-issued API key to upstreams. Dangerous; default strips it."
+        }
+      }
+    },
+    "cluster": {
+      "type": "object",
+      "description": "Experimental control-plane replication. Rate limits, quotas, dynamic pools and reports remain per-replica local state.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "nodeId": {
+          "type": "string",
+          "default": ""
+        },
+        "peers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uri"
+          },
+          "default": []
+        },
+        "syncIntervalMs": {
+          "type": "number",
+          "minimum": 1000,
+          "maximum": 600000,
+          "default": 5000
+        },
+        "leaderElection": {
+          "type": "boolean",
+          "description": "Use Redis-backed leader election (requires distributed.enabled)"
+        },
+        "leaderTtlSec": {
+          "type": "number",
+          "description": "Leader lease TTL seconds (5-300)"
+        }
+      }
+    },
+    "listener": {
+      "type": "object",
+      "required": [
+        "port"
+      ],
+      "properties": {
+        "port": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "host": {
+          "type": "string",
+          "default": ""
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Empty = all models."
+        }
+      }
+    },
+    "datasource": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "timeoutMs": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 30000,
+          "default": 3000
+        },
+        "auth": {
+          "type": "string",
+          "enum": [
+            "none",
+            "bearer",
+            "basic"
+          ],
+          "default": "none"
+        },
+        "token": {
+          "type": "string"
+        },
+        "username": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        },
+        "insecure": {
+          "type": "boolean",
+          "default": false
+        },
+        "hostHeader": {
+          "type": "string"
+        },
+        "hosts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "chipLabel": {
+          "type": "string"
+        },
+        "queries": {
+          "type": "object",
+          "properties": {
+            "npuUtil": {
+              "type": "string"
+            },
+            "npuHbm": {
+              "type": "string"
+            },
+            "npuTemp": {
+              "type": "string"
+            },
+            "vllmRunning": {
+              "type": "string"
+            },
+            "vllmWaiting": {
+              "type": "string"
+            },
+            "vllmKvCache": {
+              "type": "string"
+            },
+            "vllmPrefixCache": {
+              "type": "string",
+              "description": "Optional PromQL returning vLLM prefix cache hit rate (0-1 ratio or %)."
+            }
+          }
+        }
+      }
+    },
+    "monitor": {
+      "type": "object",
+      "description": "Optional metrics association. npu* fields are legacy names for generic accelerator metrics; vllm* fields only apply when vllmMode is not off.",
+      "properties": {
+        "npuEnabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "npuSourceId": {
+          "type": "string",
+          "default": ""
+        },
+        "npuTarget": {
+          "type": "string",
+          "default": ""
+        },
+        "npuChips": {
+          "type": "string",
+          "default": ""
+        },
+        "vllmMode": {
+          "type": "string",
+          "enum": [
+            "off",
+            "auto",
+            "direct",
+            "prom"
+          ],
+          "default": "off"
+        },
+        "vllmMatchMode": {
+          "type": "string",
+          "enum": [
+            "instance",
+            "model"
+          ],
+          "default": "instance"
+        },
+        "vllmSourceId": {
+          "type": "string",
+          "default": ""
+        },
+        "vllmTarget": {
+          "type": "string",
+          "default": ""
+        },
+        "metricsUrl": {
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "oauth": {
+      "type": "object",
+      "description": "OAuth2 client_credentials token acquisition for an upstream. When enabled, Authorization: Bearer <access_token> is set per request from a cached token.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "tokenUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "clientSecret": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "audience": {
+          "type": "string"
+        },
+        "extraParams": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "expirySkewSec": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3600,
+          "default": 60
+        }
+      }
+    },
+    "upstream": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "baseUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "apiKey": {
+          "type": "string",
+          "default": ""
+        },
+        "apiKeyHeader": {
+          "type": "string",
+          "default": "Authorization",
+          "description": "Header used to send apiKey / per-key tenant credentials / OAuth tokens."
+        },
+        "apiKeyPrefix": {
+          "type": "string",
+          "default": "Bearer ",
+          "description": "Prefix concatenated before the secret; set to empty string to send the raw value."
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "query": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Extra query parameters appended to every upstream request (e.g. api-version for Azure OpenAI)."
+        },
+        "hostHeader": {
+          "type": "string",
+          "default": ""
+        },
+        "sni": {
+          "type": "string",
+          "default": ""
+        },
+        "tlsInsecureSkipVerify": {
+          "type": "boolean",
+          "default": false
+        },
+        "tlsMaxVersion": {
+          "type": "string",
+          "enum": [
+            "",
+            "1.2",
+            "1.3"
+          ],
+          "default": ""
+        },
+        "tlsClientCertFile": {
+          "type": "string",
+          "default": "",
+          "description": "Client certificate PEM file for mTLS (must be paired with tlsClientKeyFile)."
+        },
+        "tlsClientKeyFile": {
+          "type": "string",
+          "default": ""
+        },
+        "tlsCaFile": {
+          "type": "string",
+          "default": "",
+          "description": "Custom CA PEM file for verifying the upstream."
+        },
+        "oauth": {
+          "$ref": "#/$defs/oauth"
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 10,
+          "default": 1
+        },
+        "machineCount": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "default": 0
+        },
+        "monitor": {
+          "$ref": "#/$defs/monitor"
+        },
+        "awsSigV4": {
+          "$ref": "#/$defs/awsSigV4"
+        },
+        "inputCostPer1M": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000,
+          "description": "Upstream input cost used by cost-aware routing."
+        },
+        "outputCostPer1M": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000,
+          "description": "Upstream output cost used by cost-aware routing."
+        },
+        "maxRpm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "maxTpm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10000000000000
+        },
+        "maxConcurrency": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "requestTimeoutMs": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3600000
+        },
+        "idleTimeoutMs": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3600000
+        },
+        "org": {
+          "type": "string"
+        },
+        "region": {
+          "type": "string"
+        },
+        "latencySloMs": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3600000,
+          "default": 0
+        }
+      }
+    },
+    "modelRoute": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "upstreams": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "upstreamModel": {
+          "type": "string",
+          "default": ""
+        },
+        "upstreamModels": {
+          "type": "object",
+          "description": "Optional per-upstream model name overrides keyed by upstream ID; takes precedence over upstreamModel and the route name when rewriting the request model for that upstream.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "note": {
+          "type": "string",
+          "default": ""
+        },
+        "maxQueue": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000,
+          "description": "Optional per-model queue cap (scaled by machineCount when dynamicPool.perMachine=true)."
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Alternative model names resolved to this route; must be unique across model names and aliases."
+        },
+        "inputPricePer1M": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000,
+          "default": 0,
+          "description": "USD price per 1M prompt tokens (for per-key cost tracking/budget)."
+        },
+        "outputPricePer1M": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000,
+          "default": 0,
+          "description": "USD price per 1M completion tokens."
+        },
+        "maxConcurrency": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000,
+          "description": "Optional per-model in-flight cap across all upstreams; 0 or omitted = unlimited. Exceeding returns 429 model_concurrency_exceeded."
+        },
+        "requestTimeoutMs": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3600000,
+          "description": "Optional total request timeout covering queueing, retries and streaming; 0 or omitted = unlimited; timeout returns 504 model_timeout."
+        },
+        "idleTimeoutMs": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3600000,
+          "description": "Optional per-model override of proxy.upstreamIdleTimeoutMs; 0 or omitted = use global."
+        },
+        "fallbackModels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Ordered fallback model names tried when all primary upstreams fail before a response is written."
+        },
+        "defaultParams": {
+          "type": "object",
+          "description": "Top-level JSON request fields added when absent (cannot include model/stream)."
+        },
+        "overrideParams": {
+          "type": "object",
+          "description": "Top-level JSON request fields always overwritten (cannot include model/stream)."
+        },
+        "removeParams": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Top-level request fields removed before forwarding."
+        },
+        "routeRules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "header": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "apiKeyName": {
+                "type": "string"
+              },
+              "apiKeyId": {
+                "type": "string"
+              },
+              "team": {
+                "type": "string"
+              },
+              "upstreams": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "upstreams"
+            ]
+          }
+        },
+        "cachedInputPricePer1M": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000,
+          "description": "USD per 1M cached input tokens; omitted = same as inputPricePer1M; 0 = free."
+        },
+        "audioInputPricePer1M": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000,
+          "description": "USD per 1M audio input tokens (0 = fallback to inputPricePer1M)."
+        },
+        "audioOutputPricePer1M": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000,
+          "description": "USD per 1M audio output tokens (0 = fallback to outputPricePer1M)."
+        },
+        "imagePrice": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000,
+          "description": "USD per request image."
+        },
+        "canary": {
+          "type": "object",
+          "description": "Percentage traffic split to a canary upstream subset.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "percent": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "default": 0
+            },
+            "upstreams": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "stickyBy": {
+              "type": "string",
+              "enum": [
+                "user",
+                "request",
+                "api_key",
+                "team",
+                "org",
+                "client_ip",
+                "header"
+              ],
+              "default": "user"
+            },
+            "header": {
+              "type": "string"
+            }
+          }
+        },
+        "org": {
+          "type": "string"
+        },
+        "regions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "costRouting": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "simpleMaxPromptTokens": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 10000000,
+              "default": 512
+            },
+            "complexKeywords": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "simpleUpstreams": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "complexUpstreams": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "cacheTtlMs": {
+          "type": "number",
+          "description": "Per-model response cache TTL in milliseconds (0 = inherit cache.ttlMs)"
+        }
+      }
+    },
+    "cors": {
+      "type": "object",
+      "description": "Optional CORS middleware for browser clients. Disabled by default.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "allowOrigins": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "*"
+          ]
+        },
+        "allowMethods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "GET",
+            "POST",
+            "PUT",
+            "DELETE",
+            "HEAD",
+            "OPTIONS"
+          ]
+        },
+        "allowHeaders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "exposeHeaders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowCredentials": {
+          "type": "boolean",
+          "default": false
+        },
+        "maxAgeSec": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 86400,
+          "default": 600
+        }
+      }
+    },
+    "cache": {
+      "type": "object",
+      "description": "Optional in-memory exact-match response cache for non-stream inference requests. Disabled by default (zero overhead).",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "ttlMs": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 86400000,
+          "default": 60000
+        },
+        "maxEntries": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100000,
+          "default": 1000
+        },
+        "maxBodyBytes": {
+          "type": "number",
+          "minimum": 1024,
+          "maximum": 33554432,
+          "default": 1048576
+        },
+        "stream": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also cache SSE streaming responses (replayed from cache; opt-in)."
+        },
+        "normalize": {
+          "type": "boolean",
+          "default": true,
+          "description": "Canonicalize JSON request body (sorted keys/whitespace) for cache key."
+        },
+        "ignoreFields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Top-level JSON request fields ignored in cache key (e.g. user, stream_options)."
+        },
+        "persist": {
+          "type": "boolean",
+          "default": false,
+          "description": "Persist cache entries to <dataDir>/cache.json for restart/shared-disk reuse."
+        },
+        "diskMaxMb": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 4096,
+          "default": 32
+        },
+        "redisAddr": {
+          "type": "string",
+          "default": "",
+          "description": "Optional Redis host:port for shared cache across replicas (RESP GET/SET PX)."
+        },
+        "redisPassword": {
+          "type": "string",
+          "default": ""
+        },
+        "redisDb": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 15,
+          "default": 0
+        },
+        "redisKeyPrefix": {
+          "type": "string",
+          "default": "airu:cache:"
+        },
+        "allowHeterogeneousModels": {
+          "type": "boolean",
+          "default": false,
+          "description": "Allow response cache when a route maps multiple upstreams to different actual model names."
+        },
+        "semantic": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "local",
+                "http"
+              ]
+            },
+            "similarityThreshold": {
+              "type": "number"
+            },
+            "maxEntries": {
+              "type": "number"
+            },
+            "ttlMs": {
+              "type": "number"
+            },
+            "embeddingUrl": {
+              "type": "string"
+            },
+            "embeddingModel": {
+              "type": "string"
+            },
+            "embeddingApiKey": {
+              "type": "string"
+            },
+            "embeddingTimeoutMs": {
+              "type": "number"
+            },
+            "embeddingProviders": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "local",
+                      "http"
+                    ]
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "apiKey": {
+                    "type": "string"
+                  },
+                  "timeoutMs": {
+                    "type": "number"
+                  }
+                }
+              }
+            },
+            "rerank": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "apiKey": {
+                  "type": "string"
+                },
+                "headers": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "timeoutMs": {
+                  "type": "number"
+                },
+                "topK": {
+                  "type": "number"
+                },
+                "minScore": {
+                  "type": "number"
+                },
+                "candidateThreshold": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        },
+        "redisAddrs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "redisCluster": {
+          "type": "boolean"
+        },
+        "redisSentinelAddrs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "redisMasterName": {
+          "type": "string"
+        },
+        "redisTls": {
+          "type": "boolean"
+        },
+        "redisTlsCaFile": {
+          "type": "string"
+        },
+        "redisTlsSkipVerify": {
+          "type": "boolean"
+        },
+        "redisTlsServerName": {
+          "type": "string"
+        },
+        "encrypt": {
+          "type": "boolean",
+          "description": "Encrypt cache entries at rest (disk/Redis) using the configured encryption master key"
+        }
+      }
+    },
+    "hookTarget": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "timeoutMs": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 30000,
+          "default": 2000
+        },
+        "failureMode": {
+          "type": "string",
+          "enum": [
+            "open",
+            "closed"
+          ],
+          "default": "open"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "hooks": {
+      "type": "object",
+      "description": "External HTTP policy hooks. preRequest receives request JSON and may allow/block/rewrite; postResponse receives non-stream JSON responses (skipped for SSE).",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "preRequest": {
+          "$ref": "#/$defs/hookTarget"
+        },
+        "postResponse": {
+          "$ref": "#/$defs/hookTarget"
+        }
+      }
+    },
+    "guardrails": {
+      "type": "object",
+      "description": "Built-in request guardrails: PII redaction, prompt-injection detection, custom block regexes and prompt length cap.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "pii": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "types": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "email",
+                  "phone",
+                  "credit_card",
+                  "id_card"
+                ]
+              }
+            },
+            "replacement": {
+              "type": "string",
+              "default": "[REDACTED]"
+            }
+          }
+        },
+        "promptInjection": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "block",
+                "log"
+              ],
+              "default": "block"
+            },
+            "extraPatterns": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "blockPatterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "maxPromptChars": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10000000,
+          "default": 0
+        },
+        "moderation": {
+          "type": "object",
+          "description": "External content-safety/moderation provider (OpenAI-compatible /moderations or simple JSON).",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "url": {
+              "type": "string"
+            },
+            "apiKey": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "minimum": 100,
+              "maximum": 30000,
+              "default": 3000
+            },
+            "failureMode": {
+              "type": "string",
+              "enum": [
+                "open",
+                "closed"
+              ],
+              "default": "open"
+            },
+            "headers": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "block",
+                "log"
+              ],
+              "default": "block"
+            },
+            "checkInput": {
+              "type": "boolean",
+              "default": true
+            },
+            "checkOutput": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        }
+      }
+    },
+    "teams": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "dailyBudgetUsd": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0
+          },
+          "monthlyBudgetUsd": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0
+          },
+          "org": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "securityHeaders": {
+      "type": "object",
+      "description": "Browser security response headers (enabled by default).",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "csp": {
+          "type": "string"
+        },
+        "frameOptions": {
+          "type": "string",
+          "default": "DENY"
+        },
+        "referrerPolicy": {
+          "type": "string",
+          "default": "no-referrer"
+        },
+        "permissionsPolicy": {
+          "type": "string"
+        }
+      }
+    },
+    "sso": {
+      "type": "object",
+      "description": "Trusted reverse-proxy header SSO (e.g. oauth2-proxy/Authentik/Authelia). Only requests from trustedProxies may assert identity headers.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "headerUser": {
+          "type": "string",
+          "default": "X-Auth-Request-User"
+        },
+        "headerEmail": {
+          "type": "string",
+          "default": "X-Auth-Request-Email"
+        },
+        "headerGroups": {
+          "type": "string",
+          "default": "X-Auth-Request-Groups"
+        },
+        "adminGroups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "superuserGroups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "defaultRole": {
+          "type": "string",
+          "enum": [
+            "viewer",
+            "admin"
+          ],
+          "default": "viewer"
+        },
+        "trustedProxies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "awsSigV4": {
+      "type": "object",
+      "description": "AWS Signature Version 4 request signing. When enabled, overrides static/OAuth Authorization headers.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "region": {
+          "type": "string"
+        },
+        "service": {
+          "type": "string"
+        },
+        "accessKey": {
+          "type": "string"
+        },
+        "secretKey": {
+          "type": "string"
+        },
+        "sessionToken": {
+          "type": "string"
+        }
+      }
+    },
+    "encryption": {
+      "type": "object",
+      "description": "Optional field-level encryption at rest for secrets in config.json and api-keys.json. Key material/tokens for Vault and AWS KMS are read from environment variables only.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "keySource": {
+          "type": "string",
+          "enum": [
+            "local",
+            "vault",
+            "vault-transit",
+            "aws-kms"
+          ],
+          "default": "local"
+        },
+        "keyFile": {
+          "type": "string",
+          "default": "",
+          "description": "Path to a 32-byte key (raw, base64 or hex) for local keySource; overridden by AIRU_MASTER_KEY."
+        },
+        "vaultAddr": {
+          "type": "string",
+          "default": "",
+          "description": "Vault address; defaults to VAULT_ADDR / AIRU_VAULT_ADDR."
+        },
+        "vaultSecretPath": {
+          "type": "string",
+          "default": "secret/data/airu"
+        },
+        "vaultKeyField": {
+          "type": "string",
+          "default": "masterKey"
+        },
+        "vaultTransitKey": {
+          "type": "string",
+          "default": "airu"
+        },
+        "awsRegion": {
+          "type": "string",
+          "default": "",
+          "description": "AWS region; defaults to AWS_REGION / AWS_DEFAULT_REGION."
+        },
+        "awsKmsKeyId": {
+          "type": "string",
+          "default": ""
+        },
+        "awsKmsEndpoint": {
+          "type": "string",
+          "default": "",
+          "description": "Optional custom KMS endpoint URL."
+        },
+        "previousKeyFiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Local master key files kept for decrypting old ciphertext during key rotation."
+        }
+      }
+    },
+    "organizations": {
+      "type": "array",
+      "description": "Organizations grouping teams for org-level budgets and tenant administration.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "dailyBudgetUsd": {
+            "type": "number",
+            "minimum": 0
+          },
+          "monthlyBudgetUsd": {
+            "type": "number",
+            "minimum": 0
+          },
+          "rateLimit": {
+            "type": "object",
+            "properties": {
+              "rpm": {
+                "type": "number",
+                "minimum": 0
+              },
+              "tpm": {
+                "type": "number",
+                "minimum": 0
+              },
+              "concurrency": {
+                "type": "number",
+                "minimum": 0
+              },
+              "dailyRequests": {
+                "type": "number",
+                "minimum": 0
+              },
+              "dailyTokens": {
+                "type": "number",
+                "minimum": 0
+              },
+              "monthlyRequests": {
+                "type": "number",
+                "minimum": 0
+              },
+              "monthlyTokens": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    "oidc": {
+      "type": "object",
+      "description": "Native OpenID Connect authorization-code + PKCE login with JWKS JWT validation.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "issuer": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "clientSecret": {
+          "type": "string"
+        },
+        "redirectUrl": {
+          "type": "string"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "usernameClaim": {
+          "type": "string",
+          "default": "preferred_username"
+        },
+        "emailClaim": {
+          "type": "string",
+          "default": "email"
+        },
+        "groupsClaim": {
+          "type": "string",
+          "default": "groups"
+        },
+        "orgClaim": {
+          "type": "string"
+        },
+        "adminGroups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "orgAdminGroups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "superuserGroups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "defaultRole": {
+          "type": "string",
+          "enum": [
+            "viewer",
+            "admin"
+          ],
+          "default": "viewer"
+        },
+        "allowedDomains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "timeoutMs": {
+          "type": "number",
+          "minimum": 500,
+          "maximum": 60000,
+          "default": 5000
+        },
+        "tlsCaFile": {
+          "type": "string"
+        },
+        "insecureSkipVerify": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "ldap": {
+      "type": "object",
+      "description": "LDAP/Active Directory login (service bind + search + user bind) over LDAP/LDAPS/StartTLS.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "url": {
+          "type": "string"
+        },
+        "startTls": {
+          "type": "boolean",
+          "default": false
+        },
+        "bindDn": {
+          "type": "string"
+        },
+        "bindPassword": {
+          "type": "string"
+        },
+        "baseDn": {
+          "type": "string"
+        },
+        "userFilter": {
+          "type": "string",
+          "default": "(uid={username})"
+        },
+        "groupAttribute": {
+          "type": "string",
+          "default": "memberOf"
+        },
+        "orgAttribute": {
+          "type": "string"
+        },
+        "adminGroups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "orgAdminGroups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "superuserGroups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "defaultRole": {
+          "type": "string",
+          "enum": [
+            "viewer",
+            "admin"
+          ],
+          "default": "viewer"
+        },
+        "timeoutMs": {
+          "type": "number",
+          "minimum": 500,
+          "maximum": 60000,
+          "default": 4000
+        },
+        "tlsCaFile": {
+          "type": "string"
+        },
+        "insecureSkipVerify": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "jwtAuth": {
+      "type": "object",
+      "description": "Stateless JWT/OIDC bearer authentication for inference endpoints (/v1/*), verified via JWKS or HMAC secret.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "issuer": {
+          "type": "string"
+        },
+        "audience": {
+          "type": "string"
+        },
+        "jwksUrl": {
+          "type": "string"
+        },
+        "hmacSecret": {
+          "type": "string"
+        },
+        "algorithms": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "userClaim": {
+          "type": "string",
+          "default": "sub"
+        },
+        "groupsClaim": {
+          "type": "string",
+          "default": "groups"
+        },
+        "allowedGroups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "modelsClaim": {
+          "type": "string",
+          "default": "models"
+        },
+        "allowedModels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "teamClaim": {
+          "type": "string",
+          "default": "team"
+        },
+        "defaultTeam": {
+          "type": "string"
+        },
+        "orgClaim": {
+          "type": "string",
+          "default": "org"
+        },
+        "timeoutMs": {
+          "type": "number",
+          "minimum": 500,
+          "maximum": 60000,
+          "default": 5000
+        },
+        "tlsCaFile": {
+          "type": "string"
+        },
+        "insecureSkipVerify": {
+          "type": "boolean",
+          "default": false
+        },
+        "jwksRefreshSec": {
+          "type": "number",
+          "minimum": 30,
+          "maximum": 86400,
+          "default": 300
+        }
+      }
+    },
+    "distributed": {
+      "type": "object",
+      "description": "Redis-backed distributed rate limits, quotas and spend budgets for multi-replica deployments.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "backend": {
+          "type": "string",
+          "enum": [
+            "redis"
+          ],
+          "default": "redis"
+        },
+        "redisAddr": {
+          "type": "string"
+        },
+        "redisPassword": {
+          "type": "string"
+        },
+        "redisDb": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "keyPrefix": {
+          "type": "string",
+          "default": "airu:"
+        },
+        "timeoutMs": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 30000,
+          "default": 1500
+        },
+        "failOpen": {
+          "type": "boolean",
+          "default": true
+        },
+        "leaseTtlSec": {
+          "type": "number",
+          "minimum": 30,
+          "maximum": 86400,
+          "default": 3600
+        },
+        "redisAddrs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Redis Cluster / multi-node seed addresses"
+        },
+        "redisCluster": {
+          "type": "boolean",
+          "description": "Enable Redis Cluster MOVED/ASK redirect handling (DB must be 0)"
+        },
+        "redisSentinelAddrs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Redis Sentinel node addresses"
+        },
+        "redisMasterName": {
+          "type": "string",
+          "description": "Sentinel master name"
+        },
+        "redisTls": {
+          "type": "boolean",
+          "description": "Enable TLS for Redis connections"
+        },
+        "redisTlsCaFile": {
+          "type": "string",
+          "description": "Custom CA PEM file for Redis TLS"
+        },
+        "redisTlsSkipVerify": {
+          "type": "boolean",
+          "description": "Skip Redis TLS certificate verification (trusted/test networks only)"
+        },
+        "redisTlsServerName": {
+          "type": "string",
+          "description": "TLS ServerName override for Redis"
+        }
+      }
+    },
+    "billing": {
+      "type": "object",
+      "description": "Usage ledger, monthly invoices, external statement reconciliation and billing webhook.",
+      "properties": {
+        "currency": {
+          "type": "string",
+          "default": "USD"
+        },
+        "ledgerEnabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "ledgerMaxMonths": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 120,
+          "default": 24
+        },
+        "taxRatePercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 0
+        },
+        "invoicePrefix": {
+          "type": "string",
+          "default": "INV"
+        },
+        "webhook": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "url": {
+              "type": "string"
+            },
+            "secret": {
+              "type": "string"
+            },
+            "headers": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "timeoutMs": {
+              "type": "number",
+              "minimum": 100,
+              "maximum": 30000,
+              "default": 3000
+            },
+            "autoPush": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        }
+      }
+    },
+    "modelDiscovery": {
+      "type": "object",
+      "description": "Periodic upstream /v1/models discovery and optional auto-routing for undeclared models.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "intervalMs": {
+          "type": "number",
+          "minimum": 1000,
+          "maximum": 86400000,
+          "default": 60000
+        },
+        "timeoutMs": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 60000,
+          "default": 3000
+        },
+        "autoRoute": {
+          "type": "boolean",
+          "default": true
+        },
+        "exposeUnconfigured": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "mfaPolicy": {
+      "type": "object",
+      "description": "Mandatory TOTP enrollment policy for local/built-in accounts.",
+      "properties": {
+        "enforce": {
+          "type": "boolean",
+          "default": false
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "viewer",
+              "admin",
+              "org_admin",
+              "superuser"
+            ]
+          }
+        }
+      }
+    },
+    "timeSchedule": {
+      "type": "object",
+      "description": "Recurring weekly busy/off-peak schedule used by API keys with off-peak-only models. Disabled means every time is treated as off-peak.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "timezone": {
+          "type": "string",
+          "default": "Local",
+          "description": "Local, UTC, fixed offset such as +08:00 / UTC+8, or an IANA time zone name when the host provides timezone data."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "busy",
+            "offPeak"
+          ],
+          "default": "busy",
+          "description": "busy: windows are busy periods (everything else off-peak); offPeak: windows are off-peak periods (everything else busy)."
+        },
+        "windows": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/scheduleWindow"
+          }
+        }
+      }
+    },
+    "scheduleWindow": {
+      "type": "object",
+      "description": "One weekly recurring window. If end is earlier than start, the window crosses midnight and applies to the following day until end.",
+      "required": [
+        "days",
+        "start",
+        "end"
+      ],
+      "properties": {
+        "days": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": [
+              "mon",
+              "tue",
+              "wed",
+              "thu",
+              "fri",
+              "sat",
+              "sun"
+            ]
+          }
+        },
+        "start": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "examples": [
+            "09:00"
+          ]
+        },
+        "end": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "examples": [
+            "18:00"
+          ]
+        }
+      }
+    }
+  }
+}

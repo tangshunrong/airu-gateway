@@ -1,0 +1,209 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="900" viewBox="0 0 1360 900" font-family="'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#059669"/>
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d97706"/>
+    </marker>
+    <style>
+      .title { font-size: 26px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-size: 13px; fill: #64748b; }
+      .box-title { font-size: 13.5px; font-weight: 700; fill: #0f172a; }
+      .box-text { font-size: 10.6px; fill: #475569; }
+      .small { font-size: 9.6px; fill: #64748b; }
+      .group-title { font-size: 13px; font-weight: 700; fill: #1e3a8a; letter-spacing: .3px; }
+      .group-title-green { font-size: 13px; font-weight: 700; fill: #065f46; letter-spacing: .3px; }
+      .group-title-amber { font-size: 13px; font-weight: 700; fill: #92400e; letter-spacing: .3px; }
+    </style>
+  </defs>
+
+  <rect width="1360" height="900" fill="#f8fafc"/>
+  <text x="32" y="40" class="title">Airu 架构图</text>
+  <text x="32" y="62" class="subtitle">单一 Go 二进制 · OpenAI 兼容推理网关 · 指标感知调度与背压 · 内嵌控制台 · 可选 HA 集群</text>
+
+  <!-- Clients -->
+  <rect x="24" y="104" width="176" height="330" rx="12" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="40" y="132" class="box-title">客户端</text>
+  <rect x="40" y="148" width="144" height="48" rx="8" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="52" y="170" class="box-text">OpenAI SDK</text>
+  <text x="52" y="187" class="small">/v1/chat/completions</text>
+  <rect x="40" y="208" width="144" height="44" rx="8" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="52" y="227" class="box-text">HTTP / curl / 应用</text>
+  <text x="52" y="243" class="small">SSE 流式响应</text>
+  <rect x="40" y="264" width="144" height="44" rx="8" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="52" y="283" class="box-text">运维 / CI</text>
+  <text x="52" y="299" class="small">/api · /metrics</text>
+  <rect x="40" y="322" width="144" height="90" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="4 3"/>
+  <text x="52" y="343" class="small">认证方式</text>
+  <text x="52" y="360" class="small">• 网关 API Key（airu_…）</text>
+  <text x="52" y="376" class="small">• 控制台会话登录</text>
+  <text x="52" y="392" class="small">• 可选上游认证</text>
+
+  <!-- Airu container -->
+  <rect x="232" y="104" width="700" height="730" rx="14" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+  <text x="250" y="134" class="group-title">Airu — 单一 Go 二进制（仅标准库）</text>
+  <text x="250" y="153" class="small">config.json 热更新 · 内嵌看板资源 · 零外部 DB/缓存/MQ 依赖</text>
+
+  <!-- Data plane -->
+  <rect x="248" y="170" width="668" height="306" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="262" y="193" class="group-title">数据面 DATA PLANE</text>
+
+  <!-- Row 1: listeners + edge + scheduler -->
+  <rect x="262" y="208" width="194" height="102" rx="9" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="274" y="229" class="box-title">① 监听与路由</text>
+  <text x="274" y="247" class="box-text">/v1/* 多端口按模型隔离</text>
+  <text x="274" y="263" class="box-text">model → 多上游候选</text>
+  <text x="274" y="279" class="box-text">upstreamModel 改写</text>
+  <text x="274" y="295" class="box-text">/v1/models 本地返回</text>
+
+  <rect x="476" y="208" width="204" height="102" rx="9" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="488" y="229" class="box-title">② 边缘策略</text>
+  <text x="488" y="247" class="box-text">API Key 校验（可选）</text>
+  <text x="488" y="263" class="box-text">IP 屏蔽 / 低优先级 IP</text>
+  <text x="488" y="279" class="box-text">RPM / TPM / 并发 / 日月配额</text>
+  <text x="488" y="295" class="box-text">VIP 优先 + 普通容量保底</text>
+
+  <rect x="700" y="208" width="200" height="102" rx="9" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="712" y="229" class="box-title">③ 指标感知调度</text>
+  <text x="712" y="247" class="box-text">负载分：KV / waiting / running</text>
+  <text x="712" y="263" class="box-text">加速卡 / 显存 / 温度 / Token</text>
+  <text x="712" y="279" class="box-text">会话亲和 · 过载避让</text>
+  <text x="712" y="295" class="box-text">首字节前重试 · 失败冷却</text>
+
+  <!-- Row 2: dynamic pool + proxy -->
+  <rect x="262" y="332" width="310" height="124" rx="9" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="274" y="353" class="box-title">④ 动态连接池</text>
+  <text x="274" y="372" class="box-text">有效并发 = min(adaptiveLimit, healthCap, max)</text>
+  <text x="274" y="388" class="box-text">按机器数缩放（perMachine × machineCount）</text>
+  <text x="274" y="404" class="box-text">FIFO 排队 · 模型级 maxQueue · 队列超时</text>
+  <text x="274" y="420" class="box-text">引擎过载 → 暂缓放行（overloadConcurrency）</text>
+  <text x="274" y="436" class="box-text">VIP &gt; 普通 &gt; 低优先级 IP；普通容量保底</text>
+
+  <rect x="590" y="332" width="310" height="124" rx="9" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="602" y="353" class="box-title">⑤ OpenAI 兼容代理</text>
+  <text x="602" y="372" class="box-text">/v1/* 透传 · SSE 逐块 flush · TTFT 统计</text>
+  <text x="602" y="388" class="box-text">客户端断开立即取消上游</text>
+  <text x="602" y="404" class="box-text">自定义 headers / Host / SNI / TLS 选项</text>
+  <text x="602" y="420" class="box-text">错误统一为 OpenAI 风格 JSON</text>
+  <text x="602" y="436" class="box-text">X-Gateway-* 排障响应头</text>
+
+  <!-- Arrows data plane -->
+  <line x1="456" y1="258" x2="476" y2="258" stroke="#2563eb" stroke-width="2" marker-end="url(#arrowBlue)"/>
+  <line x1="680" y1="258" x2="700" y2="258" stroke="#2563eb" stroke-width="2" marker-end="url(#arrowBlue)"/>
+  <path d="M 800 310 L 800 321 L 417 321 L 417 332" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arrowBlue)"/>
+  <line x1="572" y1="394" x2="590" y2="394" stroke="#2563eb" stroke-width="2" marker-end="url(#arrowBlue)"/>
+
+  <!-- Control plane -->
+  <rect x="248" y="492" width="668" height="326" rx="10" fill="#f0fdf4" stroke="#bbf7d0"/>
+  <text x="262" y="515" class="group-title-green">控制面与可观测性 CONTROL PLANE</text>
+
+  <rect x="262" y="530" width="152" height="104" rx="9" fill="#ffffff" stroke="#86efac"/>
+  <text x="274" y="550" class="box-title">配置存储</text>
+  <text x="274" y="568" class="box-text">config.json + .bak</text>
+  <text x="274" y="584" class="box-text">原子写 · 热更新 · 回滚</text>
+  <text x="274" y="600" class="box-text">按角色脱敏下发</text>
+
+  <rect x="426" y="530" width="152" height="104" rx="9" fill="#ffffff" stroke="#86efac"/>
+  <text x="438" y="550" class="box-title">认证与 RBAC</text>
+  <text x="438" y="568" class="box-text">viewer / admin / superuser</text>
+  <text x="438" y="584" class="box-text">PBKDF2 · 四要素策略</text>
+  <text x="438" y="600" class="box-text">HMAC 签名会话（集群）</text>
+  <text x="438" y="616" class="box-text">MFA 与恢复码</text>
+
+  <rect x="590" y="530" width="152" height="104" rx="9" fill="#ffffff" stroke="#86efac"/>
+  <text x="602" y="550" class="box-title">API Key 存储</text>
+  <text x="602" y="568" class="box-text">api-keys.json (SHA-256)</text>
+  <text x="602" y="584" class="box-text">过期 · 撤销</text>
+  <text x="602" y="600" class="box-text">仅创建时展示明文</text>
+  <text x="602" y="616" class="box-text">启动强制校验开关</text>
+
+  <rect x="754" y="530" width="148" height="104" rx="9" fill="#ffffff" stroke="#86efac"/>
+  <text x="766" y="550" class="box-title">审计日志</text>
+  <text x="766" y="568" class="box-text">audit.jsonl · 哈希链</text>
+  <text x="766" y="584" class="box-text">登录 / 改密 / 配置</text>
+  <text x="766" y="600" class="box-text">API Key / 集群同步</text>
+  <text x="766" y="616" class="box-text">按组织过滤查询</text>
+
+  <rect x="262" y="648" width="194" height="76" rx="9" fill="#ffffff" stroke="#86efac"/>
+  <text x="274" y="669" class="box-title">Prometheus /metrics</text>
+  <text x="274" y="686" class="box-text">请求 / 耗时 / TTFT 直方图</text>
+  <text x="274" y="702" class="box-text">实例负载 / 连接池 / 限流失败</text>
+
+  <rect x="468" y="648" width="194" height="76" rx="9" fill="#ffffff" stroke="#86efac"/>
+  <text x="480" y="669" class="box-title">OpenTelemetry 链路追踪</text>
+  <text x="480" y="686" class="box-text">W3C traceparent 透传</text>
+  <text x="480" y="702" class="box-text">OTLP/HTTP JSON 导出</text>
+
+  <rect x="674" y="648" width="228" height="76" rx="9" fill="#ffffff" stroke="#86efac"/>
+  <text x="686" y="669" class="box-title">内嵌看板</text>
+  <text x="686" y="686" class="box-text">看板 / 日志 / 报表 / API Key / 审计</text>
+  <text x="686" y="702" class="box-text">模型 · 实例 · 数据源 · 调度设置</text>
+
+  <rect x="262" y="738" width="310" height="68" rx="9" fill="#ffffff" stroke="#86efac"/>
+  <text x="274" y="758" class="box-title">集群控制面同步（可选）</text>
+  <text x="274" y="775" class="box-text">HMAC 签名快照 · 配置 / API Key / auth-state</text>
+  <text x="274" y="790" class="box-text">登出撤销广播 · 签名会话</text>
+
+  <rect x="584" y="738" width="318" height="68" rx="9" fill="#ffffff" stroke="#86efac"/>
+  <text x="596" y="758" class="box-title">采集器（可选指标）</text>
+  <text x="596" y="775" class="box-text">直连 /metrics 或 Prometheus PromQL 模板</text>
+  <text x="596" y="790" class="box-text">机器数自动解析</text>
+
+  <!-- Upstreams -->
+  <rect x="970" y="104" width="330" height="430" rx="14" fill="#ffffff" stroke="#059669" stroke-width="2"/>
+  <text x="988" y="134" class="group-title-green">OpenAI 兼容上游</text>
+  <text x="988" y="153" class="small">OpenAI 兼容引擎、网关与云 API</text>
+
+  <rect x="988" y="176" width="298" height="96" rx="9" fill="#ecfdf5" stroke="#86efac"/>
+  <text x="1002" y="199" class="box-title">实例 A — 8 台机器</text>
+  <text x="1002" y="217" class="box-text">单机并发 8 → 64</text>
+  <text x="1002" y="233" class="box-text">队列上限 100/台 → 800</text>
+  <text x="1002" y="249" class="box-text">waiting 阈值 4/台 → 32</text>
+  <text x="1002" y="264" class="small">machineCount=8（自动或显式）</text>
+
+  <rect x="988" y="288" width="298" height="80" rx="9" fill="#ecfdf5" stroke="#86efac"/>
+  <text x="1002" y="311" class="box-title">实例 B — 4 台机器</text>
+  <text x="1002" y="329" class="box-text">同单机策略 → 32</text>
+  <text x="1002" y="345" class="box-text">队列上限 → 400 · waiting 阈值 → 16</text>
+
+  <rect x="988" y="384" width="298" height="72" rx="9" fill="#ecfdf5" stroke="#86efac"/>
+  <text x="1002" y="407" class="box-title">实例 C — 单节点 / API</text>
+  <text x="1002" y="425" class="box-text">OpenAI 兼容端点</text>
+  <text x="1002" y="441" class="box-text">指标可选（回退本地估算）</text>
+
+  <rect x="988" y="472" width="298" height="46" rx="9" fill="#f0fdf4" stroke="#86efac" stroke-dasharray="4 3"/>
+  <text x="1002" y="490" class="box-text">动态连接池限制每实例请求数</text>
+  <text x="1002" y="505" class="small">各副本独立管理出站连接池</text>
+
+  <!-- Metrics sources -->
+  <rect x="970" y="556" width="330" height="278" rx="14" fill="#ffffff" stroke="#d97706" stroke-width="1.8"/>
+  <text x="988" y="585" class="group-title-amber">指标与遥测（可选）</text>
+  <rect x="988" y="602" width="298" height="94" rx="9" fill="#fffbeb" stroke="#fcd34d"/>
+  <text x="1002" y="624" class="box-title">引擎 /metrics 或 Prometheus</text>
+  <text x="1002" y="642" class="box-text">running / waiting / KV cache</text>
+  <text x="1002" y="658" class="box-text">加速卡利用率 / 显存 / 温度</text>
+  <text x="1002" y="674" class="small">自定义模板 · labels 与 PromQL 可配置</text>
+
+  <rect x="988" y="712" width="298" height="96" rx="9" fill="#fffbeb" stroke="#fcd34d"/>
+  <text x="1002" y="734" class="box-title">OTLP Collector / Prometheus</text>
+  <text x="1002" y="752" class="box-text">抓取 /metrics · 接收 /v1/traces</text>
+  <text x="1002" y="768" class="box-text">看板 · 告警 · 链路分析</text>
+  <text x="1002" y="784" class="small">metricsRequireAuth / sampleRate 可配置</text>
+
+  <!-- Main arrows -->
+  <line x1="200" y1="250" x2="232" y2="250" stroke="#475569" stroke-width="2.2" marker-end="url(#arrow)"/>
+  <line x1="200" y1="340" x2="232" y2="340" stroke="#475569" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <line x1="932" y1="394" x2="968" y2="394" stroke="#059669" stroke-width="2.2" marker-end="url(#arrowGreen)"/>
+  <line x1="970" y1="420" x2="934" y2="420" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+  <line x1="970" y1="640" x2="934" y2="640" stroke="#d97706" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#arrowAmber)"/>
+  <line x1="932" y1="744" x2="968" y2="744" stroke="#d97706" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#arrowAmber)"/>
+
+  <text x="32" y="882" class="small">数据面：请求 → 策略 → 调度 → 动态连接池 → OpenAI 兼容上游。控制面：配置热更新、Key、审计、指标/链路与可选集群同步。指标采集为可选增强；上游无指标时自动回退本地估算/轮询。</text>
+</svg>

@@ -1,0 +1,25 @@
+[Unit]
+Description=Airu LLM Inference Gateway
+Documentation=https://github.com/tangshunrong/airu-gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=airu
+Group=airu
+WorkingDirectory=/opt/airu
+EnvironmentFile=-/etc/airu/airu.env
+ExecStart=/opt/airu/airu --config /etc/airu/config.json --data-dir /var/lib/airu --host 0.0.0.0 --port 8080 --daemon
+Restart=always
+RestartSec=2
+KillMode=mixed
+LimitNOFILE=65535
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/airu
+
+[Install]
+WantedBy=multi-user.target

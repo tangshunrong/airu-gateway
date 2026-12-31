@@ -1,0 +1,15 @@
+.git
+.github
+dist
+build
+data
+*.env
+auth-state.json
+api-keys.json
+quota-state.json
+audit.jsonl*
+cluster-meta.json
+INITIAL_CREDENTIALS.txt
+config.json
+configs/*.local.json
+screenshots

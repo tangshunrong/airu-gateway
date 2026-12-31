@@ -1,0 +1,11 @@
+{{- if not .Values.config.existingConfigMap }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "airu.fullname" . }}-config
+  labels:
+    {{- include "airu.labels" . | nindent 4 }}
+data:
+  config.json: |
+{{- toPrettyJson .Values.config.minimal | nindent 4 }}
+{{- end }}

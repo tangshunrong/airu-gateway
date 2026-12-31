@@ -1,0 +1,6 @@
+# Default code owners for Airu.
+# Replace with real maintainers/teams before publishing your fork.
+*                 @tangshunrong
+/.github/         @tangshunrong
+/docs/            @tangshunrong
+/internal/config/ @tangshunrong

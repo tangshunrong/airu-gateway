@@ -1,0 +1,11 @@
+apiVersion: v2
+name: airu
+description: Lightweight metrics-aware inference gateway for self-hosted LLM clusters
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/tangshunrong/airu-gateway
+sources:
+  - https://github.com/tangshunrong/airu-gateway
+annotations:
+  artifacthub.io/license: Apache-2.0

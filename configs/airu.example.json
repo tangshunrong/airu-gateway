@@ -1,0 +1,636 @@
+{
+  "version": 1,
+  "scheduler": {
+    "weights": {
+      "kvCache": 1,
+      "waiting": 1,
+      "running": 0.4,
+      "npuUtil": 0.5,
+      "npuHbm": 0.4,
+      "npuTemp": 0.3,
+      "inflight": 1,
+      "queue": 0.8,
+      "prefixCache": 0.15
+    },
+    "fullScale": {
+      "waiting": 4,
+      "running": 32
+    },
+    "thresholds": {
+      "kvCache": 90,
+      "waiting": 2,
+      "npuUtil": 95,
+      "npuHbm": 95,
+      "npuTemp": 90
+    },
+    "tempWarn": 80,
+    "inflightTokenCapacity": 131072,
+    "longContextThreshold": 16000,
+    "maxAttempts": 2,
+    "retryOnStatuses": [
+      502,
+      503,
+      504
+    ],
+    "failureCooldownMs": 3000,
+    "prefixCache": {
+      "enabled": false,
+      "ttlMs": 600000,
+      "maxEntries": 20000,
+      "prefixChars": 1024,
+      "minChars": 128,
+      "weight": 0.5
+    },
+    "smartRouting": {
+      "latencyWeight": 0,
+      "costWeight": 0,
+      "outlierEnabled": false,
+      "outlierWindow": 20,
+      "outlierErrorRate": 50,
+      "outlierMinRequests": 5,
+      "outlierCooldownMs": 30000,
+      "sloWeight": 0,
+      "sloAutoWeight": false,
+      "sloMinSamples": 3
+    },
+    "hedging": {
+      "enabled": false,
+      "delayMs": 500,
+      "maxParallel": 2
+    }
+  },
+  "collector": {
+    "directIntervalMs": 1000,
+    "directTimeoutMs": 2000,
+    "promIntervalMs": 2500,
+    "promQueryTimeoutMs": 3000,
+    "staleAfterMs": 10000
+  },
+  "proxy": {
+    "maxBodyBytes": 16777216,
+    "connectTimeoutMs": 3000,
+    "upstreamIdleTimeoutMs": 600000,
+    "maxSocketsPerHost": 500
+  },
+  "logging": {
+    "ringSize": 3000,
+    "stdout": true,
+    "flushIntervalMs": 200,
+    "maxStreamClients": 20,
+    "format": "text",
+    "level": "info",
+    "accessLog": true,
+    "accessFile": ""
+  },
+  "watchdog": {
+    "intervalMs": 2000,
+    "maxRssMb": 2048,
+    "eventLoopLagWarnMs": 1500,
+    "unhealthyThreshold": 3
+  },
+  "affinity": {
+    "enabled": true,
+    "ttlMs": 1800000,
+    "maxEntries": 20000,
+    "headers": [
+      "x-session-id",
+      "x-conversation-id",
+      "x-chat-id",
+      "x-session-affinity"
+    ],
+    "bodyFields": [
+      "session_id",
+      "conversation_id",
+      "chat_id",
+      "sessionId",
+      "conversationId",
+      "chatId",
+      "thread_id",
+      "threadId",
+      "metadata.session_id",
+      "metadata.conversation_id"
+    ],
+    "contentHash": true,
+    "streamOnly": false
+  },
+  "dynamicPool": {
+    "enabled": true,
+    "perMachine": true,
+    "minConcurrency": 4,
+    "maxConcurrency": 0,
+    "initialConcurrency": 0,
+    "overloadConcurrency": 1,
+    "decreaseFactor": 0.5,
+    "recoveryIntervalMs": 2000,
+    "recoveryStep": 0,
+    "queueTimeoutMs": 30000,
+    "maxQueue": 2000,
+    "metricPressure": true,
+    "pressureStart": 0.6
+  },
+  "rateLimit": {
+    "enabled": true,
+    "keyHeaders": [
+      "authorization",
+      "x-api-key",
+      "x-user-id"
+    ],
+    "keyFallbackToIp": true,
+    "windowMs": 60000,
+    "rpmPerKey": 0,
+    "rpmGlobal": 0,
+    "tpmPerKey": 0,
+    "tpmGlobal": 0,
+    "concurrencyPerKey": 0,
+    "concurrencyGlobal": 0,
+    "maxPromptTokens": 0,
+    "maxOutputTokens": 0,
+    "dailyRequestsPerKey": 0,
+    "dailyRequestsGlobal": 0,
+    "dailyTokensPerKey": 0,
+    "dailyTokensGlobal": 0,
+    "monthlyRequestsPerKey": 0,
+    "monthlyRequestsGlobal": 0,
+    "monthlyTokensPerKey": 0,
+    "monthlyTokensGlobal": 0
+  },
+  "report": {
+    "enabled": true,
+    "sampleIntervalMs": 5000,
+    "historyHours": 24,
+    "maxSessions": 20,
+    "maxSessionHours": 12,
+    "autoPeakEnabled": false,
+    "autoPeakWindows": []
+  },
+  "ipBlock": {
+    "enabled": true,
+    "rules": []
+  },
+  "lowPriorityIps": {
+    "enabled": true,
+    "rules": []
+  },
+  "vip": {
+    "enabled": true,
+    "tokens": [],
+    "bypassRateLimit": true,
+    "bypassTokenCaps": true,
+    "poolPriority": true,
+    "poolReserve": 2
+  },
+  "observability": {
+    "metricsEnabled": true,
+    "metricsPath": "/metrics",
+    "metricsRequireAuth": false,
+    "tracing": {
+      "enabled": false,
+      "otlpEndpoint": "",
+      "sampleRate": 1,
+      "serviceName": "airu",
+      "headers": {},
+      "insecure": false,
+      "tlsCaFile": "",
+      "timeoutMs": 5000,
+      "batchSize": 128,
+      "flushIntervalMs": 2000,
+      "maxQueueSize": 512,
+      "retryMax": 3,
+      "retryBackoffMs": 200
+    },
+    "audit": {
+      "enabled": true,
+      "maxEntries": 5000,
+      "maxFileMb": 20,
+      "ship": {
+        "enabled": false,
+        "type": "webhook",
+        "url": "",
+        "protocol": "udp",
+        "timeoutMs": 2000,
+        "headers": {}
+      }
+    },
+    "pprofEnabled": false
+  },
+  "apiKeys": {
+    "requireForInference": false,
+    "forwardClientKey": false
+  },
+  "timeSchedule": {
+    "enabled": false,
+    "timezone": "Local",
+    "mode": "busy",
+    "windows": [
+      {
+        "days": ["mon", "tue", "wed", "thu", "fri"],
+        "start": "09:00",
+        "end": "18:00"
+      }
+    ]
+  },
+  "cluster": {
+    "enabled": false,
+    "nodeId": "",
+    "peers": [],
+    "syncIntervalMs": 5000,
+    "leaderElection": true,
+    "leaderTtlSec": 15
+  },
+  "listeners": [],
+  "datasources": [
+    {
+      "id": "prom-main",
+      "name": "Prometheus",
+      "url": "http://127.0.0.1:9090",
+      "timeoutMs": 3000,
+      "auth": "none",
+      "token": "",
+      "username": "",
+      "password": "",
+      "insecure": false,
+      "hostHeader": "",
+      "hosts": {},
+      "chipLabel": "id",
+      "queries": {
+        "npuUtil": "avg(accelerator_utilization{instance=\"{target}\"{chips}})",
+        "npuHbm": "sum(accelerator_memory_used_bytes{instance=\"{target}\"{chips}}) / sum(accelerator_memory_total_bytes{instance=\"{target}\"{chips}}) * 100",
+        "npuTemp": "max(accelerator_temperature_celsius{instance=\"{target}\"{chips}})",
+        "vllmRunning": "sum(vllm:num_requests_running{instance=\"{target}\"}) or sum(vllm_num_requests_running{instance=\"{target}\"})",
+        "vllmWaiting": "sum(vllm:num_requests_waiting{instance=\"{target}\"}) or sum(vllm_num_requests_waiting{instance=\"{target}\"})",
+        "vllmKvCache": "avg(vllm:kv_cache_usage_perc{instance=\"{target}\"}) or avg(vllm_kv_cache_usage_perc{instance=\"{target}\"}) or avg(vllm:gpu_cache_usage_perc{instance=\"{target}\"}) or avg(vllm_gpu_cache_usage_perc{instance=\"{target}\"})",
+        "vllmPrefixCache": "avg(vllm:gpu_prefix_cache_hit_rate{instance=\"{target}\"}) or avg(vllm_prefix_cache_hit_rate{instance=\"{target}\"}) or avg(vllm:prefix_cache_hit_rate{instance=\"{target}\"})"
+      }
+    }
+  ],
+  "upstreams": [
+    {
+      "id": "llm-01",
+      "name": "LLM Node 01",
+      "baseUrl": "http://127.0.0.1:8000",
+      "apiKey": "",
+      "headers": {},
+      "hostHeader": "",
+      "sni": "",
+      "tlsInsecureSkipVerify": false,
+      "tlsMaxVersion": "",
+      "enabled": true,
+      "weight": 1,
+      "monitor": {
+        "npuEnabled": true,
+        "npuSourceId": "prom-main",
+        "npuTarget": "127.0.0.1:9100",
+        "npuChips": "0,1",
+        "vllmMode": "off",
+        "vllmMatchMode": "instance",
+        "vllmSourceId": "",
+        "vllmTarget": "",
+        "metricsUrl": ""
+      },
+      "query": {},
+      "apiKeyHeader": "Authorization",
+      "apiKeyPrefix": "Bearer ",
+      "org": "",
+      "region": "",
+      "latencySloMs": 0
+    },
+    {
+      "id": "llm-02",
+      "name": "LLM Node 02",
+      "baseUrl": "http://127.0.0.1:8001",
+      "apiKey": "",
+      "headers": {},
+      "hostHeader": "",
+      "sni": "",
+      "tlsInsecureSkipVerify": false,
+      "tlsMaxVersion": "",
+      "enabled": true,
+      "weight": 1,
+      "monitor": {
+        "npuEnabled": true,
+        "npuSourceId": "prom-main",
+        "npuTarget": "127.0.0.1:9101",
+        "npuChips": "0,1",
+        "vllmMode": "off",
+        "vllmMatchMode": "instance",
+        "vllmSourceId": "",
+        "vllmTarget": "",
+        "metricsUrl": ""
+      },
+      "query": {},
+      "apiKeyHeader": "Authorization",
+      "apiKeyPrefix": "Bearer ",
+      "org": "",
+      "region": "",
+      "latencySloMs": 0
+    }
+  ],
+  "models": [
+    {
+      "name": "chat-model",
+      "enabled": true,
+      "upstreams": [
+        "llm-01",
+        "llm-02"
+      ],
+      "upstreamModel": "",
+      "note": "Example OpenAI-compatible model served by two OpenAI-compatible nodes (vLLM / SGLang / TGI / Ollama / ...)",
+      "aliases": [],
+      "inputPricePer1M": 0,
+      "outputPricePer1M": 0,
+      "maxConcurrency": 0,
+      "requestTimeoutMs": 0,
+      "idleTimeoutMs": 0,
+      "fallbackModels": [],
+      "defaultParams": {},
+      "overrideParams": {},
+      "removeParams": [],
+      "routeRules": [],
+      "org": "",
+      "regions": [],
+      "cacheTtlMs": 0
+    }
+  ],
+  "cors": {
+    "enabled": false,
+    "allowOrigins": [
+      "*"
+    ],
+    "allowMethods": [
+      "GET",
+      "POST",
+      "PUT",
+      "DELETE",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "allowHeaders": [
+      "Authorization",
+      "Content-Type",
+      "X-Request-Id",
+      "x-api-key",
+      "api-key",
+      "x-session-id",
+      "x-conversation-id",
+      "x-chat-id",
+      "x-session-affinity"
+    ],
+    "exposeHeaders": [
+      "X-Gateway-Upstream-Id",
+      "X-Gateway-Upstream-Name",
+      "X-Gateway-Model",
+      "X-Gateway-Trace-Id",
+      "X-Gateway-Attempt",
+      "X-Gateway-Cache",
+      "X-Gateway-Hedge",
+      "X-Request-Id",
+      "Retry-After",
+      "X-RateLimit-Limit",
+      "X-RateLimit-Remaining",
+      "X-RateLimit-Reset",
+      "X-RateLimit-Scope"
+    ],
+    "allowCredentials": false,
+    "maxAgeSec": 600
+  },
+  "cache": {
+    "enabled": false,
+    "ttlMs": 60000,
+    "maxEntries": 1000,
+    "maxBodyBytes": 1048576,
+    "stream": false,
+    "normalize": true,
+    "ignoreFields": [],
+    "persist": false,
+    "diskMaxMb": 32,
+    "redisAddr": "",
+    "redisPassword": "",
+    "redisDb": 0,
+    "redisKeyPrefix": "airu:cache:",
+    "allowHeterogeneousModels": false,
+    "semantic": {
+      "enabled": false,
+      "mode": "local",
+      "similarityThreshold": 0.9,
+      "maxEntries": 200,
+      "ttlMs": 0,
+      "embeddingUrl": "",
+      "embeddingModel": "",
+      "embeddingApiKey": "",
+      "embeddingTimeoutMs": 3000,
+      "embeddingProviders": [],
+      "rerank": {
+        "enabled": false,
+        "url": "",
+        "model": "",
+        "apiKey": "",
+        "headers": {},
+        "timeoutMs": 3000,
+        "topK": 5,
+        "minScore": 0,
+        "candidateThreshold": 0
+      }
+    },
+    "encrypt": false,
+    "redisAddrs": [],
+    "redisCluster": false,
+    "redisSentinelAddrs": [],
+    "redisMasterName": "",
+    "redisTls": false,
+    "redisTlsCaFile": "",
+    "redisTlsSkipVerify": false,
+    "redisTlsServerName": ""
+  },
+  "hooks": {
+    "enabled": false,
+    "preRequest": {
+      "enabled": false,
+      "url": "",
+      "timeoutMs": 2000,
+      "failureMode": "open",
+      "headers": {}
+    },
+    "postResponse": {
+      "enabled": false,
+      "url": "",
+      "timeoutMs": 2000,
+      "failureMode": "open",
+      "headers": {}
+    }
+  },
+  "guardrails": {
+    "enabled": false,
+    "pii": {
+      "enabled": false,
+      "types": [
+        "email",
+        "phone",
+        "credit_card",
+        "id_card"
+      ],
+      "replacement": "[REDACTED]"
+    },
+    "promptInjection": {
+      "enabled": true,
+      "action": "block",
+      "extraPatterns": []
+    },
+    "blockPatterns": [],
+    "maxPromptChars": 0,
+    "moderation": {
+      "enabled": false,
+      "url": "",
+      "apiKey": "",
+      "model": "",
+      "timeoutMs": 3000,
+      "failureMode": "open",
+      "headers": {},
+      "action": "block",
+      "checkInput": true,
+      "checkOutput": false
+    }
+  },
+  "teams": [],
+  "securityHeaders": {
+    "enabled": true,
+    "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+    "frameOptions": "DENY",
+    "referrerPolicy": "no-referrer",
+    "permissionsPolicy": "camera=(), microphone=(), geolocation=()"
+  },
+  "sso": {
+    "enabled": false,
+    "headerUser": "X-Auth-Request-User",
+    "headerEmail": "X-Auth-Request-Email",
+    "headerGroups": "X-Auth-Request-Groups",
+    "adminGroups": [],
+    "superuserGroups": [],
+    "defaultRole": "viewer",
+    "trustedProxies": []
+  },
+  "encryption": {
+    "enabled": false,
+    "keySource": "local",
+    "keyFile": "",
+    "vaultAddr": "",
+    "vaultSecretPath": "secret/data/airu",
+    "vaultKeyField": "masterKey",
+    "vaultTransitKey": "airu",
+    "awsRegion": "",
+    "awsKmsKeyId": "",
+    "awsKmsEndpoint": "",
+    "previousKeyFiles": []
+  },
+  "organizations": [],
+  "oidc": {
+    "enabled": false,
+    "issuer": "",
+    "clientId": "",
+    "clientSecret": "",
+    "redirectUrl": "",
+    "scopes": [
+      "openid",
+      "profile",
+      "email"
+    ],
+    "usernameClaim": "preferred_username",
+    "emailClaim": "email",
+    "groupsClaim": "groups",
+    "orgClaim": "org",
+    "adminGroups": [],
+    "orgAdminGroups": [],
+    "superuserGroups": [],
+    "defaultRole": "viewer",
+    "allowedDomains": [],
+    "timeoutMs": 5000,
+    "tlsCaFile": "",
+    "insecureSkipVerify": false
+  },
+  "ldap": {
+    "enabled": false,
+    "url": "",
+    "startTls": false,
+    "bindDn": "",
+    "bindPassword": "",
+    "baseDn": "",
+    "userFilter": "(uid={username})",
+    "groupAttribute": "memberOf",
+    "orgAttribute": "",
+    "adminGroups": [],
+    "orgAdminGroups": [],
+    "superuserGroups": [],
+    "defaultRole": "viewer",
+    "timeoutMs": 4000,
+    "tlsCaFile": "",
+    "insecureSkipVerify": false
+  },
+  "jwtAuth": {
+    "enabled": false,
+    "issuer": "",
+    "audience": "",
+    "jwksUrl": "",
+    "hmacSecret": "",
+    "algorithms": [],
+    "userClaim": "sub",
+    "groupsClaim": "groups",
+    "allowedGroups": [],
+    "modelsClaim": "models",
+    "allowedModels": [],
+    "teamClaim": "team",
+    "defaultTeam": "",
+    "orgClaim": "org",
+    "timeoutMs": 5000,
+    "tlsCaFile": "",
+    "insecureSkipVerify": false,
+    "jwksRefreshSec": 300
+  },
+  "distributed": {
+    "enabled": false,
+    "backend": "redis",
+    "redisAddr": "",
+    "redisPassword": "",
+    "redisDb": 0,
+    "keyPrefix": "airu:",
+    "timeoutMs": 1500,
+    "failOpen": true,
+    "leaseTtlSec": 3600,
+    "redisAddrs": [],
+    "redisCluster": false,
+    "redisSentinelAddrs": [],
+    "redisMasterName": "",
+    "redisTls": false,
+    "redisTlsCaFile": "",
+    "redisTlsSkipVerify": false,
+    "redisTlsServerName": ""
+  },
+  "billing": {
+    "currency": "USD",
+    "ledgerEnabled": true,
+    "ledgerMaxMonths": 24,
+    "taxRatePercent": 0,
+    "invoicePrefix": "INV",
+    "webhook": {
+      "enabled": false,
+      "url": "",
+      "secret": "",
+      "headers": {},
+      "timeoutMs": 3000,
+      "autoPush": true
+    }
+  },
+  "modelDiscovery": {
+    "enabled": false,
+    "intervalMs": 60000,
+    "timeoutMs": 3000,
+    "autoRoute": true,
+    "exposeUnconfigured": true
+  },
+  "mfaPolicy": {
+    "enforce": false,
+    "roles": [
+      "admin",
+      "superuser",
+      "org_admin"
+    ]
+  }
+}

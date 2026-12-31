@@ -1,0 +1,34 @@
+# One-command local demo: mock OpenAI-compatible upstream + Airu.
+# Usage: docker compose -f deploy/demo/docker-compose.yml up --build
+services:
+  mockllm:
+    build:
+      context: ../..
+      dockerfile: deploy/demo/Dockerfile.mockllm
+    command: ["--host", "0.0.0.0", "--port", "9000"]
+
+  airu:
+    build:
+      context: ../..
+    depends_on:
+      - mockllm
+    ports:
+      - "8080:8080"
+    environment:
+      AIRU_ADMIN_PASSWORD: "Demo@12345"
+      AIRU_SUPER_PASSWORD: "Super@12345"
+    command:
+      - "--config"
+      - "/etc/airu/config.json"
+      - "--data-dir"
+      - "/var/lib/airu"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8080"
+    volumes:
+      - ./config.docker.json:/etc/airu/config.json:ro
+      - demo-data:/var/lib/airu
+
+volumes:
+  demo-data:

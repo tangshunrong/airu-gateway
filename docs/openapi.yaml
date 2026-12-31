@@ -1,0 +1,5256 @@
+openapi: 3.1.0
+info:
+  title: Airu API
+  version: 0.1.0
+  description: |
+    OpenAI-compatible inference gateway plus administration APIs.
+
+    Inference endpoints live under `/v1/*`; the dashboard and administration APIs use `/api/*`;
+    cluster control-plane replication uses `/internal/cluster/*`; health, metrics, debug and
+    embedded UI routes live at the root.
+
+    When `apiKeys.requireForInference` is true, `/v1/*` requires a gateway-issued API key
+    (`Authorization: Bearer airu_...`, `x-api-key: airu_...` or `api-key: airu_...`). A valid key is
+    still recognized when enforcement is off. Gateway API keys are not forwarded upstream unless
+    `apiKeys.forwardClientKey` is enabled. When `jwtAuth.enabled` is true, an inference JWT is
+    also accepted in the same `Authorization: Bearer` header.
+
+    Administration endpoints authenticate with the HttpOnly `airu_session` cookie or a
+    Bearer token (session token from `/api/auth/login`, `AIRU_ADMIN_TOKEN` / `--admin-token`,
+    or the `X-Admin-Token` header). SSE clients that cannot set headers may pass `?token=`.
+
+    When `cors.enabled` is true, any path except `/internal/cluster/*` answers CORS preflight
+    `OPTIONS` requests (with `Access-Control-Request-Method`) with `204` and CORS headers
+    without requiring an API key.
+
+    Admin API errors use `{"ok":false,"error":"...","code":"..."}` (`ApiError`); inference errors
+    use the OpenAI shape `{"error":{"message":"...","type":"...","param":null,"code":"..."}}`
+    (`OpenAIError`).
+servers:
+  - url: http://localhost:8080
+    description: Local default
+tags:
+  - name: Inference
+    description: OpenAI-compatible inference proxy and local model catalog.
+  - name: Health & Observability
+    description: Liveness, Prometheus metrics and dashboards.
+  - name: UI
+    description: Embedded dashboard HTML/CSS/JS assets.
+  - name: Auth
+    description: Password/LDAP/OIDC login, sessions, MFA and self-service password changes.
+  - name: Users
+    description: Local multi-user management (requires `users:manage`).
+  - name: Admin
+    description: Runtime snapshot, configuration, discovery, cache and logs.
+  - name: Tenant
+    description: Organization-scoped configuration for tenant admins.
+  - name: Reports
+    description: Peak report recording, history and export.
+  - name: API Keys
+    description: Gateway API key lifecycle and enforcement settings.
+  - name: Billing
+    description: Usage exports, invoices, reconciliation and external billing sync.
+  - name: Audit
+    description: Tamper-evident audit log query and hash-chain verification.
+  - name: Cluster Internal
+    description: Experimental peer-to-peer control-plane replication (HMAC-authenticated).
+  - name: Debug
+    description: Optional authenticated pprof endpoints.
+security: []
+paths:
+  /healthz:
+    get:
+      tags:
+        - Health & Observability
+      summary: Liveness / readiness probe
+      description: Returns process health; HTTP 503 when shutting down or the watchdog reports unhealthy. GET and HEAD are supported.
+      responses:
+        '200':
+          description: Healthy JSON payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          description: Unhealthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+  /metrics:
+    get:
+      tags:
+        - Health & Observability
+      summary: Prometheus metrics
+      description: Path and auth are configurable via `observability.metricsEnabled`, `observability.metricsPath` and `observability.metricsRequireAuth`. When disabled or requested on another path the request falls through to 404. GET and HEAD are supported.
+      security:
+        - {}
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Prometheus text exposition format
+          content:
+            text/plain:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+  /debug/pprof/:
+    get:
+      tags:
+        - Debug
+      summary: pprof index page
+      description: Enabled only when `observability.pprofEnabled=true`; requires an admin or superuser session. `/debug/pprof` without a trailing slash is handled identically. GET and HEAD are supported.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: HTML profile index
+          content:
+            text/html:
+              schema:
+                type: string
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /debug/pprof/cmdline:
+    get:
+      tags:
+        - Debug
+      summary: Go process command line
+      description: Requires `observability.pprofEnabled=true` and an admin or superuser session.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Process command line
+          content:
+            text/plain:
+              schema:
+                type: string
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /debug/pprof/profile:
+    get:
+      tags:
+        - Debug
+      summary: CPU profile
+      description: Requires `observability.pprofEnabled=true` and an admin or superuser session. Streams a pprof CPU profile for up to `seconds` seconds.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: seconds
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 60
+            default: 30
+          description: Profiling duration in seconds.
+      responses:
+        '200':
+          description: CPU profile binary
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /debug/pprof/{profile}:
+    get:
+      tags:
+        - Debug
+      summary: Named runtime profile (goroutine, heap, allocs, block, mutex, threadcreate)
+      description: Requires `observability.pprofEnabled=true` and an admin or superuser session.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: profile
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - goroutine
+              - heap
+              - allocs
+              - block
+              - mutex
+              - threadcreate
+        - name: debug
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2
+            default: 0
+          description: Debug verbosity; values greater than 0 return text/plain.
+      responses:
+        '200':
+          description: Profile data (text when debug>0, binary otherwise)
+          content:
+            text/plain:
+              schema:
+                type: string
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /:
+    get:
+      tags:
+        - UI
+      summary: Embedded dashboard index
+      description: '`/`, `/index.html`, `/dashboard`, `/logs` and `/reports` all serve the embedded single-page dashboard. GET and HEAD are supported.'
+      responses:
+        '200':
+          description: Dashboard HTML
+          content:
+            text/html:
+              schema:
+                type: string
+  /index.html:
+    get:
+      tags:
+        - UI
+      summary: Embedded dashboard index
+      responses:
+        '200':
+          description: Dashboard HTML
+          content:
+            text/html:
+              schema:
+                type: string
+  /dashboard:
+    get:
+      tags:
+        - UI
+      summary: Embedded dashboard (dashboard page)
+      responses:
+        '200':
+          description: Dashboard HTML
+          content:
+            text/html:
+              schema:
+                type: string
+  /logs:
+    get:
+      tags:
+        - UI
+      summary: Embedded dashboard (logs page)
+      responses:
+        '200':
+          description: Dashboard HTML
+          content:
+            text/html:
+              schema:
+                type: string
+  /reports:
+    get:
+      tags:
+        - UI
+      summary: Embedded dashboard (reports page)
+      responses:
+        '200':
+          description: Dashboard HTML
+          content:
+            text/html:
+              schema:
+                type: string
+  /assets/app.css:
+    get:
+      tags:
+        - UI
+      summary: Embedded dashboard stylesheet
+      responses:
+        '200':
+          description: CSS
+          content:
+            text/css:
+              schema:
+                type: string
+  /assets/app.js:
+    get:
+      tags:
+        - UI
+      summary: Embedded dashboard JavaScript bundle
+      description: All `internal/app/assets/js/*.js` modules are concatenated at startup into this single response.
+      responses:
+        '200':
+          description: JavaScript
+          content:
+            application/javascript:
+              schema:
+                type: string
+  /favicon.ico:
+    get:
+      tags:
+        - UI
+      summary: Favicon placeholder
+      responses:
+        '204':
+          description: No Content
+  /v1/models:
+    get:
+      tags:
+        - Inference
+      summary: List enabled models (served locally, filtered by listener port, org and key allowlist)
+      description: |
+        Returns configured enabled models and aliases, filtered by the current listener port and the calling identity's
+        organization. When `modelDiscovery.enabled` and `modelDiscovery.exposeUnconfigured` are true, models discovered
+        from upstream `/v1/models` are merged with `owned_by: "airu-discovered"` without extra upstream calls.
+        GET and HEAD are supported.
+      security:
+        - gatewayKey: []
+        - {}
+      responses:
+        '200':
+          description: OpenAI-compatible model list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelList'
+        '401':
+          $ref: '#/components/responses/InferenceUnauthorized'
+  /v1/models/{id}:
+    get:
+      tags:
+        - Inference
+      summary: Get a single enabled model by canonical name, alias or discovered ID
+      description: Aliases carry a `root` field pointing to the canonical model name. Returns 404 when the model is unknown, disabled, not exposed on this listener port or belongs to another organization. GET and HEAD are supported.
+      security:
+        - gatewayKey: []
+        - {}
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Canonical model name, alias or discovered model ID.
+      responses:
+        '200':
+          description: Model info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Model'
+        '401':
+          $ref: '#/components/responses/InferenceUnauthorized'
+        '404':
+          $ref: '#/components/responses/OpenAIError'
+  /v1/chat/completions:
+    post:
+      tags:
+        - Inference
+      summary: OpenAI-compatible chat completions (SSE passthrough supported)
+      description: |
+        Routed by request body `model` (canonical name or alias). Supports streaming (`"stream": true`), retries before
+        the first byte, session affinity, dynamic pool queueing, hedging, response cache and rate/quota limits. Response
+        headers include `X-Gateway-Upstream-Id`, `X-Gateway-Model`, `X-Gateway-Trace-Id`, `X-Gateway-Attempt`,
+        `X-Gateway-Cache` and `X-Gateway-Hedge`.
+      security:
+        - gatewayKey: []
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatCompletionRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/InferenceSuccess'
+        '400':
+          $ref: '#/components/responses/OpenAIError'
+        '401':
+          $ref: '#/components/responses/InferenceUnauthorized'
+        '403':
+          description: 'Model not allowed by API key or inference JWT claims (`model_not_allowed`), API key off-peak-only model accessed while busy (`model_offpeak_only`), or blocked by guardrails/hooks (`guardrail_*`, `hook_*`).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenAIError'
+        '404':
+          $ref: '#/components/responses/OpenAIError'
+        '413':
+          description: Request body exceeds `proxy.maxBodyBytes` (`request_too_large`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenAIError'
+        '429':
+          description: 'Rate limit, quota, budget or concurrency exceeded (`rate_limit_*`, `*_quota_exceeded`, `budget_exceeded`, `daily_budget_exceeded`, `monthly_budget_exceeded`, `team_budget_exceeded`, `org_budget_exceeded`, `model_concurrency_exceeded`, `upstream_rate_limited`).'
+          headers:
+            Retry-After:
+              description: Suggested retry delay in seconds.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenAIError'
+        '502':
+          description: Upstream error or unreachable (`upstream_error`, `upstream_unreachable`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenAIError'
+        '503':
+          $ref: '#/components/responses/OpenAIError'
+        '504':
+          description: Upstream or model timeout (`upstream_timeout`, `model_timeout`, `pool_queue_timeout`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenAIError'
+  /v1/completions:
+    post:
+      tags:
+        - Inference
+      summary: OpenAI-compatible legacy completions (SSE passthrough supported)
+      description: Same routing, retries, streaming, caching and gateway response headers as `/v1/chat/completions`.
+      security:
+        - gatewayKey: []
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompletionRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/InferenceSuccess'
+        '400':
+          $ref: '#/components/responses/OpenAIError'
+        '401':
+          $ref: '#/components/responses/InferenceUnauthorized'
+        '403':
+          description: Model not allowed by API key/JWT allowlist or guardrails/hooks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenAIError'
+        '404':
+          $ref: '#/components/responses/OpenAIError'
+        '429':
+          description: Rate limit, quota or budget exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenAIError'
+        '503':
+          $ref: '#/components/responses/OpenAIError'
+        '504':
+          $ref: '#/components/responses/OpenAIError'
+  /v1/embeddings:
+    post:
+      tags:
+        - Inference
+      summary: OpenAI-compatible embeddings (request/response passed through unchanged)
+      description: Routed by request body `model`. Usage tokens, cost and budgets are accounted from the upstream response when available.
+      security:
+        - gatewayKey: []
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmbeddingsRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/InferenceSuccess'
+        '400':
+          $ref: '#/components/responses/OpenAIError'
+        '401':
+          $ref: '#/components/responses/InferenceUnauthorized'
+        '403':
+          description: Model not allowed by API key/JWT allowlist or guardrails/hooks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenAIError'
+        '404':
+          $ref: '#/components/responses/OpenAIError'
+        '429':
+          description: Rate limit, quota or budget exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenAIError'
+        '503':
+          $ref: '#/components/responses/OpenAIError'
+        '504':
+          $ref: '#/components/responses/OpenAIError'
+  /v1/responses:
+    post:
+      tags:
+        - Inference
+      summary: OpenAI-compatible Responses API (passed through unchanged)
+      description: |
+        Routed by request body `model`. Supports streaming (`"stream": true`) and is passed through unchanged
+        together with gateway response headers.
+      security:
+        - gatewayKey: []
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResponsesRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/InferenceSuccess'
+        '400':
+          $ref: '#/components/responses/OpenAIError'
+        '401':
+          $ref: '#/components/responses/InferenceUnauthorized'
+        '403':
+          description: Model not allowed by API key/JWT allowlist or guardrails/hooks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenAIError'
+        '404':
+          $ref: '#/components/responses/OpenAIError'
+        '429':
+          description: Rate limit, quota or budget exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenAIError'
+        '503':
+          $ref: '#/components/responses/OpenAIError'
+        '504':
+          $ref: '#/components/responses/OpenAIError'
+  /v1/{path}:
+    post:
+      tags:
+        - Inference
+      summary: Generic OpenAI-compatible passthrough for any other /v1/* endpoint
+      description: |
+        Any path under `/v1/` that is not `/v1/models` or `/v1/models/{id}` is proxied unchanged to the selected
+        upstream. The request body must be JSON containing a routing `model` (or otherwise contain a `"model"` string)
+        unless `modelDiscovery.autoRoute` can resolve a discovered model. The router accepts any HTTP method here, but
+        body-based `model` routing in practice makes POST the primary method. Error response codes follow the
+        OpenAI-compatible table in `docs/API.md`.
+      security:
+        - gatewayKey: []
+        - {}
+      parameters:
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Remaining path under `/v1/`, for example `audio/transcriptions`, `images/generations` or `moderations`. May contain multiple segments separated by `/`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InferencePassthroughRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/InferenceSuccess'
+        '400':
+          $ref: '#/components/responses/OpenAIError'
+        '401':
+          $ref: '#/components/responses/InferenceUnauthorized'
+        '403':
+          description: Model not allowed by API key/JWT allowlist or guardrails/hooks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenAIError'
+        '404':
+          $ref: '#/components/responses/OpenAIError'
+        '413':
+          description: Request body exceeds `proxy.maxBodyBytes` (`request_too_large`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenAIError'
+        '429':
+          description: Rate limit, quota or budget exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenAIError'
+        '502':
+          description: Upstream error or unreachable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenAIError'
+        '503':
+          $ref: '#/components/responses/OpenAIError'
+        '504':
+          $ref: '#/components/responses/OpenAIError'
+  /api/auth/invite:
+    get:
+      tags:
+        - Auth
+      summary: Inspect an invitation token (public)
+      description: Public endpoint used by the invite acceptance page to display role/org/expiry before the invited user creates an account.
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Invitation details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  invite:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      role:
+                        type: string
+                      roleLabel:
+                        type: string
+                      org:
+                        type: string
+                      permissions:
+                        type: array
+                        items:
+                          type: string
+                      createdBy:
+                        type: string
+                      createdAt:
+                        type: integer
+                      expiresAt:
+                        type: integer
+                      expired:
+                        type: boolean
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/auth/accept-invite:
+    post:
+      tags:
+        - Auth
+      summary: Accept an invitation and create a local account (public)
+      description: Consumes a one-time invite token, creates the local user with the invited role/org/permissions and sets a strong password.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - token
+                - username
+                - password
+              properties:
+                token:
+                  type: string
+                username:
+                  type: string
+                password:
+                  type: string
+      responses:
+        '200':
+          description: Invitation accepted and account created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  user:
+                    $ref: '#/components/schemas/LocalUserView'
+                  message:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /api/auth/login:
+    post:
+      tags:
+        - Auth
+      summary: Password login (local account, MFA, LDAP)
+      description: |
+        Authenticates a local built-in/local account, a TOTP/recovery-code MFA challenge or an LDAP user. Successful
+        login sets the HttpOnly `airu_session` cookie and returns a session token. Too many failed attempts trigger
+        HTTP 429 with `Retry-After` (5 failures / 10 min per IP+account, 20 failures / 10 min per IP; 5 min lock). When
+        MFA is enabled and no code is supplied, returns 401 with `code: "mfa_required"` and `mfaRequired: true`. When
+        `mfaPolicy` applies and the account has not enrolled, the response sets `mfaEnrollmentRequired: true`; until
+        enrollment only `/api/auth/*` and read-only `/api/config`, `/api/overview`, `/api/logs` are accessible.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Session issued
+          headers:
+            Set-Cookie:
+              description: HttpOnly `airu_session` cookie carrying the session token.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: 'Invalid credentials, or MFA code required (`code: "mfa_required"`, `mfaRequired: true`).'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '429':
+          description: Temporarily locked due to repeated failures.
+          headers:
+            Retry-After:
+              description: Seconds until another login attempt is allowed.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /api/auth/logout:
+    post:
+      tags:
+        - Auth
+      summary: Revoke current session (broadcast to peers in cluster mode)
+      description: Revokes the presented token if any, broadcasts JTI revocation in cluster mode, clears the session cookie and returns `{ok:true}`.
+      security:
+        - {}
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+  /api/auth/session:
+    get:
+      tags:
+        - Auth
+      summary: Current identity, role, permissions and login capabilities
+      security:
+        - {}
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Session info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionInfo'
+  /api/auth/change-password:
+    post:
+      tags:
+        - Auth
+      summary: Change password (admin or superuser)
+      description: |
+        Validates the old password and the four-element password policy (8-128 chars with upper, lower, digit and
+        special character). On success old sessions are invalidated and a new token is returned. Only available for
+        password-authenticated sessions (`via=session`).
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '200':
+          description: Password changed and new token returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangePasswordResponse'
+        '400':
+          description: Wrong old password, weak new password or password change unavailable for this login method.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/auth/oidc/login:
+    get:
+      tags:
+        - Auth
+      summary: Start OIDC authorization-code + PKCE login
+      description: Redirects (302) to the configured IdP when `oidc.enabled` is true. GET and HEAD are supported.
+      parameters:
+        - name: redirect
+          in: query
+          schema:
+            type: string
+          description: Local post-login path to return to (must sanitize to a local path).
+      responses:
+        '302':
+          description: Redirect to the IdP authorization endpoint
+          headers:
+            Location:
+              schema:
+                type: string
+            Set-Cookie:
+              description: Short-lived signed state/nonce cookie.
+              schema:
+                type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '502':
+          description: Failed to build the OIDC authorization redirect.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /api/auth/oidc/callback:
+    get:
+      tags:
+        - Auth
+      summary: OIDC callback
+      description: Validates state, exchanges the code, validates the ID token, sets the session cookie and redirects to the saved local path. GET and HEAD are supported.
+      parameters:
+        - name: code
+          in: query
+          schema:
+            type: string
+        - name: state
+          in: query
+          schema:
+            type: string
+        - name: error
+          in: query
+          schema:
+            type: string
+        - name: error_description
+          in: query
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect back to the saved local path
+          headers:
+            Location:
+              schema:
+                type: string
+            Set-Cookie:
+              description: HttpOnly `airu_session` cookie carrying the session token.
+              schema:
+                type: string
+        '401':
+          description: OIDC login rejected or token validation failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+  /api/auth/mfa/status:
+    get:
+      tags:
+        - Auth
+      summary: Current account MFA status
+      description: Returns whether MFA is enabled or a setup is pending confirmation. Anonymous callers receive `enabled:false, pending:false`.
+      security:
+        - {}
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: MFA status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaStatus'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/auth/mfa/setup:
+    post:
+      tags:
+        - Auth
+      summary: Begin TOTP MFA enrollment
+      description: Generates a pending-confirmation TOTP secret. Requires a password-authenticated session (`via=session`).
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Pending TOTP secret and otpauth URL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaSetupResponse'
+        '400':
+          description: Account already has MFA enabled or session is not a password session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/auth/mfa/enable:
+    post:
+      tags:
+        - Auth
+      summary: Confirm and enable MFA
+      description: Validates a TOTP code against the pending secret, enables MFA and returns 8 one-time recovery codes.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MfaEnableRequest'
+      responses:
+        '200':
+          description: MFA enabled and recovery codes issued once
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaEnableResponse'
+        '400':
+          description: Invalid code, no pending setup, or already enabled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/auth/mfa/disable:
+    post:
+      tags:
+        - Auth
+      summary: Disable MFA
+      description: Requires the current password and a valid TOTP or recovery code. Rejected when the account's role is required to use MFA by `mfaPolicy`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MfaDisableRequest'
+      responses:
+        '200':
+          description: MFA disabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OkMessage'
+        '400':
+          description: Wrong password/code, MFA not enabled, or forbidden by `mfaPolicy`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/auth/sessions:
+    get:
+      tags:
+        - Auth
+      summary: List the current user's active sessions
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Active sessions for the caller (newest first)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/auth/sessions/{id}:
+    delete:
+      tags:
+        - Auth
+      summary: Revoke one of the caller's sessions
+      description: Revokes the session by JTI (own sessions only; users with `users:manage` may revoke any account's session). Revoking the current session also clears the cookie and broadcasts JTI revocation in cluster mode.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: Session revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionRevokeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags:
+        - Auth
+      summary: Revoke one session (POST alias)
+      description: Identical to `DELETE /api/auth/sessions/{id}`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: Session revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionRevokeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/auth/sessions/{id}/revoke:
+    post:
+      tags:
+        - Auth
+      summary: Revoke one session (explicit /revoke form)
+      description: Identical to `DELETE /api/auth/sessions/{id}`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: Session revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionRevokeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/auth/sessions/revoke-others:
+    post:
+      tags:
+        - Auth
+      summary: Revoke all sessions except the current one
+      description: Broadcasts JTI revocation to peers in cluster mode.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Other sessions revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevokeOthersResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/users/invites:
+    get:
+      tags:
+        - Users
+      summary: List pending user invitations
+      description: Requires `users:manage`. Expired invitations are pruned automatically.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Pending invitations
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  invites:
+                    type: array
+                    items:
+                      type: object
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+        - Users
+      summary: Create a one-time invitation link
+      description: Requires `users:manage`. Returns the plaintext token once; only its SHA-256 hash is stored in `auth-state.json`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - role
+              properties:
+                role:
+                  type: string
+                  enum: [viewer, admin, org_admin, superuser]
+                org:
+                  type: string
+                permissions:
+                  type: array
+                  items:
+                    type: string
+                ttlHours:
+                  type: integer
+                  minimum: 1
+                  maximum: 720
+                  default: 72
+      responses:
+        '200':
+          description: Invitation created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  invite:
+                    type: object
+                  token:
+                    type: string
+                  message:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/users/invites/{id}:
+    delete:
+      tags:
+        - Users
+      summary: Revoke an invitation
+      description: Requires `users:manage`. The invitation link becomes invalid immediately.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Invitation revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  message:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/users:
+    get:
+      tags:
+        - Users
+      summary: List local user accounts
+      description: Requires `users:manage` (superuser by default; organization-bound identities cannot hold it).
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Local users
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserListResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags:
+        - Users
+      summary: Create a local user
+      description: Requires `users:manage`. Roles are `viewer`, `admin`, `org_admin` (must be bound to `org`) or `superuser`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalUserInput'
+      responses:
+        '200':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/users/{username}:
+    put:
+      tags:
+        - Users
+      summary: Update a local user
+      description: Requires `users:manage`. Built-in accounts can only be changed via password change and MFA reset.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Username'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalUserInput'
+      responses:
+        '200':
+          description: User updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags:
+        - Users
+      summary: Update a local user (POST alias)
+      description: Identical to `PUT /api/users/{username}`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Username'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalUserInput'
+      responses:
+        '200':
+          description: User updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags:
+        - Users
+      summary: Delete a local user
+      description: Requires `users:manage`. Built-in accounts cannot be deleted.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Username'
+      responses:
+        '200':
+          description: User deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OkMessage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/users/{username}/mfa/reset:
+    post:
+      tags:
+        - Users
+      summary: Reset a user's MFA (administrative recovery)
+      description: Requires `users:manage`. Clears the target account's TOTP secret, recovery codes and pending setup.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Username'
+      responses:
+        '200':
+          description: MFA reset
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OkMessage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/overview:
+    get:
+      tags:
+        - Admin
+      summary: Dashboard runtime snapshot (public read-only)
+      description: Returns models, upstream instances, metrics, connection pools, rate limiting, reports, cluster/leader state, JWT JWKS status, model discovery and distributed state.
+      responses:
+        '200':
+          description: Overview payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Overview'
+  /api/config:
+    get:
+      tags:
+        - Admin
+      summary: Read configuration (redacted by role)
+      description: |
+        Returns `{ok, config, revision, presets, meta}`. Guest/viewer views redact every credential field (auth passwords,
+        local user passwords, datasource tokens/passwords, upstream apiKey/headers/query/OAuth/AWS SigV4, OIDC/LDAP/JWT
+        secrets, billing webhook, Redis password, semantic cache/moderation secrets, hooks/tracing/audit ship headers).
+        `superuserOnly` keys (`vip`, `lowPriorityIps`, `ipBlock`, `rateLimit`, `mfaPolicy`) are hidden from non-superusers.
+      security:
+        - {}
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Config, presets, meta and revision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigGetResponse'
+    put:
+      tags:
+        - Admin
+      summary: Validate, persist and hot-apply configuration (admin)
+      description: |
+        Accepts `{config: {...}}` or a raw config object. Validates, writes to disk and hot-applies. The server-side
+        `auth` block is always preserved. Admins cannot modify superuser-only policy keys (`vip`, `lowPriorityIps`,
+        `ipBlock`, `rateLimit`, `mfaPolicy`); a differing value returns 403. Audits `config_update`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigUpdateRequest'
+      responses:
+        '200':
+          description: Saved config snapshot and new revision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigUpdateResponse'
+        '400':
+          description: Validation error with field-level `errors`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Requires superuser for protected keys.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    post:
+      tags:
+        - Admin
+      summary: Validate, persist and hot-apply configuration (POST alias)
+      description: Identical to `PUT /api/config`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigUpdateRequest'
+      responses:
+        '200':
+          description: Saved config snapshot and new revision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigUpdateResponse'
+        '400':
+          description: Validation error with field-level `errors`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Requires superuser for protected keys.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /api/tenant/config:
+    get:
+      tags:
+        - Tenant
+      summary: Read this organization's tenant configuration
+      description: |
+        Requires an organization-bound identity (`org_admin` or a user with `org`) and `config:read`, `tenant:manage` or
+        `keys:manage`. Returns the organization's models, upstreams (credentials redacted to empty), teams, organization
+        info, rate limit and currency. Audits reads only indirectly; writes audit `tenant_config_update`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Tenant view
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantConfigResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+        - Tenant
+      summary: Update this organization's tenant configuration
+      description: |
+        Requires `tenant:manage` or `config:write` plus an organization-bound identity. Accepts a partial config object
+        (or `{config: {...}}`) and merges it into the global config while only modifying resources tagged with this
+        organization. Forces `org` on upstreams/models, rejects conflicting global/other-org IDs, model names and aliases,
+        preserves redacted upstream secrets when resubmitted empty, and allows updating this organization's `rateLimit`.
+        Audits `tenant_config_update`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantConfigRequest'
+      responses:
+        '200':
+          description: Updated tenant view
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantConfigResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+        - Tenant
+      summary: Update this organization's tenant configuration (POST alias)
+      description: Identical to `PUT /api/tenant/config`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantConfigRequest'
+      responses:
+        '200':
+          description: Updated tenant view
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantConfigResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/datasources/test:
+    post:
+      tags:
+        - Admin
+      summary: Test datasource connectivity (admin)
+      description: 'Accepts `{datasource: {...}}` or a raw datasource object, runs a `vector(1)` query with a 1-10s timeout and audits `datasource_test`.'
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DatasourceTestRequest'
+      responses:
+        '200':
+          description: Test result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatasourceTestResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/upstreams/test:
+    post:
+      tags:
+        - Admin
+      summary: Test upstream connectivity (admin)
+      description: Probes `{baseUrl}/v1/models` with a 3s timeout. HTTP 404/405 is treated as reachable but without a models endpoint. Audits `upstream_test`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpstreamTestRequest'
+      responses:
+        '200':
+          description: Test result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpstreamTestResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/models/discover:
+    post:
+      tags:
+        - Admin
+      summary: Refresh automatic model discovery immediately
+      description: Requires `config:write` and `modelDiscovery.enabled=true`. Returns a snapshot of each upstream's discovery results and audits `model_discovery_refresh`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Discovery snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiscoveryResponse'
+        '400':
+          description: Model auto-discovery is not enabled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/cache/invalidate:
+    post:
+      tags:
+        - Admin
+      summary: Invalidate response cache and semantic index (filtered)
+      description: |
+        Requires `cache:manage`. Filters by any combination of model, API key ID and organization; all empty means
+        everything. The body is optional (`{model, keyId|key, org}`) and query parameters are also read. Identities bound
+        to an organization may only invalidate their own organization's cache. Audits `cache_invalidate`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: model
+          in: query
+          schema:
+            type: string
+        - name: keyId
+          in: query
+          schema:
+            type: string
+        - name: key
+          in: query
+          schema:
+            type: string
+          description: Alias for `keyId`.
+        - name: org
+          in: query
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CacheInvalidateRequest'
+      responses:
+        '200':
+          description: Cache invalidated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CacheInvalidateResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/cache:
+    delete:
+      tags:
+        - Admin
+      summary: Invalidate response cache and semantic index (DELETE form)
+      description: Requires `cache:manage`. Same filters and response as `POST /api/cache/invalidate`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: model
+          in: query
+          schema:
+            type: string
+        - name: keyId
+          in: query
+          schema:
+            type: string
+        - name: key
+          in: query
+          schema:
+            type: string
+          description: Alias for `keyId`.
+        - name: org
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Cache invalidated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CacheInvalidateResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/logs:
+    get:
+      tags:
+        - Admin
+      summary: Query the ring log (public read-only)
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5000
+            default: 200
+        - name: level
+          in: query
+          schema:
+            type: string
+          description: 'Log level filter (for example `debug`, `info`, `warn`, `error`).'
+        - name: type
+          in: query
+          schema:
+            type: string
+          description: 'Entry type filter (for example `proxy`, `admin`).'
+        - name: model
+          in: query
+          schema:
+            type: string
+        - name: upstreamId
+          in: query
+          schema:
+            type: string
+        - name: q
+          in: query
+          schema:
+            type: string
+          description: Case-insensitive substring search over log text.
+        - name: sinceId
+          in: query
+          schema:
+            type: string
+          description: Return only entries with `id` greater than this value.
+      responses:
+        '200':
+          description: Log records (oldest to newest within the selected tail)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogsResponse'
+  /api/logs/stream:
+    get:
+      tags:
+        - Admin
+      summary: Real-time log stream (SSE, public)
+      description: |
+        Streams recent and live log records as Server-Sent Events (`event: logs`, `data: [LogRecord...]`, initial 100
+        entries). Returns 503 when the subscriber limit (`logging.maxStreamClients`) is reached. An optional `token`
+        query parameter is accepted for EventSource clients that cannot set headers.
+      parameters:
+        - name: token
+          in: query
+          schema:
+            type: string
+          description: Optional session/admin token used only for identity resolution on the stream.
+      responses:
+        '200':
+          description: SSE log stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '503':
+          description: Too many concurrent log stream subscribers or logger unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /api/reports/status:
+    get:
+      tags:
+        - Reports
+      summary: Peak report recorder status (public read)
+      description: Returns the active recording, session list, history metadata, recorder config and server time. Requires the report recorder to be initialized (503 otherwise).
+      responses:
+        '200':
+          description: Recorder status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportStatus'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/reports/recordings/start:
+    post:
+      tags:
+        - Reports
+      summary: Start a peak report recording (reports:manage)
+      description: Requires `reports:manage` (or an admin role). Starts a manual recording; `durationMin` sets an optional auto-stop. Audits `report_start`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportStartRequest'
+      responses:
+        '200':
+          description: Recording started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportStartResponse'
+        '400':
+          description: Report recorder disabled (`report_disabled`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: A recording is already active (`recording_active`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/reports/recordings/stop:
+    post:
+      tags:
+        - Reports
+      summary: Stop the active peak report recording (reports:manage)
+      description: Requires `reports:manage` (or an admin role). Optionally validates `{id}` matches the active recording. Audits `report_stop`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportStopRequest'
+      responses:
+        '200':
+          description: Recording stopped and report built
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportStopResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Not currently recording or the supplied id does not match (`not_recording`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/reports/history:
+    post:
+      tags:
+        - Reports
+      summary: Backfill a report from historical samples (reports:manage)
+      description: Requires `reports:manage` (or an admin role). Builds a report for `[from, to]` Unix-ms. When `format` is `csv` returns a CSV attachment; otherwise JSON. Audits `report_history`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportHistoryRequest'
+      responses:
+        '200':
+          description: Historical report (JSON or CSV attachment)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportHistoryResponse'
+            text/csv:
+              schema:
+                type: string
+        '400':
+          description: Invalid range (`invalid_range`) or no history data (`no_history_data`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/reports/history/export:
+    get:
+      tags:
+        - Reports
+      summary: Export a historical report as JSON or CSV (public read)
+      parameters:
+        - name: from
+          in: query
+          schema:
+            type: integer
+          description: Range start in Unix epoch milliseconds.
+        - name: to
+          in: query
+          schema:
+            type: integer
+          description: Range end in Unix epoch milliseconds.
+        - name: name
+          in: query
+          schema:
+            type: string
+          description: Optional report name.
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum:
+              - json
+              - csv
+            default: json
+      responses:
+        '200':
+          description: Report file attachment (JSON or CSV)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            text/csv:
+              schema:
+                type: string
+        '400':
+          description: Invalid range or no history data.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/reports/sessions/{id}:
+    get:
+      tags:
+        - Reports
+      summary: Get a stored report session (public read)
+      parameters:
+        - $ref: '#/components/parameters/ReportSessionId'
+      responses:
+        '200':
+          description: Report session and computed report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportSessionResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags:
+        - Reports
+      summary: Delete a stored report session (reports:manage)
+      description: Requires `reports:manage` (or an admin role). An active recording cannot be deleted (`recording_active`). Audits `report_delete`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/ReportSessionId'
+      responses:
+        '200':
+          description: Session deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportDeleteResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Session is currently recording (`recording_active`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/reports/sessions/{id}/export:
+    get:
+      tags:
+        - Reports
+      summary: Export a stored report session as JSON or CSV (public read)
+      parameters:
+        - $ref: '#/components/parameters/ReportSessionId'
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum:
+              - json
+              - csv
+            default: json
+      responses:
+        '200':
+          description: Report file attachment (JSON or CSV)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+            text/csv:
+              schema:
+                type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/keys:
+    get:
+      tags:
+        - API Keys
+      summary: List API keys and enforcement settings
+      description: Requires `keys:manage`. Tenant-bound identities only see their own organization's keys. Hashes, plaintext keys and upstream credential values are never returned.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Keys without hashes or plaintext
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIKeyListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+        - API Keys
+      summary: Create an API key (plaintext returned once)
+      description: Requires `keys:manage`. Tenant-bound identities are forced to their own organization. Audits `api_key_create`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/APIKeyCreateRequest'
+      responses:
+        '200':
+          description: Created key with one-time plaintext secret
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIKeySecretResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/keys/settings:
+    post:
+      tags:
+        - API Keys
+      summary: Hot-update API key enforcement / upstream forwarding
+      description: Requires `keys:manage` and `config:write`. Persists `apiKeys.requireForInference` / `apiKeys.forwardClientKey`, preserves the server-side auth block and hot-applies the config. Audits `config_update`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/APIKeySettingsRequest'
+      responses:
+        '200':
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIKeySettingsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/keys/{id}:
+    put:
+      tags:
+        - API Keys
+      summary: Update an API key's metadata and model access lists
+      description: Requires `keys:manage`. Updates name, note, team, expiry, all-day models (`models`) and off-peak-only models (`offPeakModels`); hash, usage stats, quotas, organization binding and upstream credentials are preserved. Model names must not appear in both lists. Audits `api_key_update`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/ApiKeyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/APIKeyUpdateRequest'
+      responses:
+        '200':
+          description: Updated key metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIKeyUpdateResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+        - API Keys
+      summary: Revoke an API key (DELETE form)
+      description: Requires `keys:manage`. Revocation is immediate; the record is retained for audit. Audits `api_key_revoke`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/ApiKeyId'
+      responses:
+        '200':
+          description: Revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIKeyRevokeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+        - API Keys
+      summary: Revoke an API key (POST alias)
+      description: Identical to `DELETE /api/keys/{id}` and `POST /api/keys/{id}/revoke`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/ApiKeyId'
+      responses:
+        '200':
+          description: Revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIKeyRevokeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/keys/{id}/revoke:
+    post:
+      tags:
+        - API Keys
+      summary: Revoke an API key (immediately rejected with 401)
+      description: Requires `keys:manage`. Revocation is immediate; the record is retained for audit. Audits `api_key_revoke`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/ApiKeyId'
+      responses:
+        '200':
+          description: Revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIKeyRevokeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/keys/{id}/rotate:
+    post:
+      tags:
+        - API Keys
+      summary: Rotate an active API key
+      description: Requires `keys:manage`. The old secret is invalidated immediately; metadata, limits, upstream credential mapping and usage stats are preserved. The new plaintext is returned once. Audits `api_key_rotate`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/ApiKeyId'
+      responses:
+        '200':
+          description: Rotated key with one-time plaintext secret
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIKeySecretResponse'
+        '400':
+          description: Key is revoked or expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/billing/export:
+    get:
+      tags:
+        - Billing
+      summary: Export API key/team usage and cost as CSV or JSON
+      description: Requires `billing:read`. Tenant admins only export their own organization's keys. Returns a download attachment.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum:
+              - csv
+              - json
+            default: json
+      responses:
+        '200':
+          description: Billing export file
+          content:
+            text/csv:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingExportResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/billing/usage:
+    get:
+      tags:
+        - Billing
+      summary: Usage details bucketed by hour/day/month
+      description: |
+        Requires `billing:read`. Hourly details are retained for 90 days. `from`/`to` accept Unix milliseconds, RFC3339,
+        `YYYY-MM-DD` and `YYYY-MM`. Tenant admins are automatically scoped to their own organization. CSV returns an
+        attachment.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: granularity
+          in: query
+          schema:
+            type: string
+            enum:
+              - hour
+              - day
+              - month
+            default: hour
+        - name: from
+          in: query
+          schema:
+            type: string
+          description: Start time (Unix ms, RFC3339, YYYY-MM-DD or YYYY-MM).
+        - name: to
+          in: query
+          schema:
+            type: string
+          description: End time (Unix ms, RFC3339, YYYY-MM-DD or YYYY-MM).
+        - name: org
+          in: query
+          schema:
+            type: string
+        - name: team
+          in: query
+          schema:
+            type: string
+        - name: model
+          in: query
+          schema:
+            type: string
+        - name: keyId
+          in: query
+          schema:
+            type: string
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum:
+              - json
+              - csv
+            default: json
+      responses:
+        '200':
+          description: Usage buckets or CSV attachment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingUsageResponse'
+            text/csv:
+              schema:
+                type: string
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/billing/invoice:
+    get:
+      tags:
+        - Billing
+      summary: Monthly invoice (open draft or settled snapshot)
+      description: Requires `billing:read`. Returns the closed invoice snapshot when present, otherwise the current open draft. Supports JSON, CSV and HTML.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: month
+          in: query
+          schema:
+            type: string
+            pattern: '^[0-9]{4}-[0-9]{2}$'
+          description: Billing month (`YYYY-MM`); defaults to the current month.
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum:
+              - json
+              - csv
+              - html
+            default: json
+      responses:
+        '200':
+          description: Invoice JSON, CSV attachment or HTML document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceResponse'
+            text/csv:
+              schema:
+                type: string
+            text/html:
+              schema:
+                type: string
+        '400':
+          description: Invalid month format.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/billing/invoices:
+    get:
+      tags:
+        - Billing
+      summary: List settled invoices and months with ledger data
+      description: Requires `billing:read`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Closed invoices and ledger months
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoicesResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/billing/invoices/close:
+    post:
+      tags:
+        - Billing
+      summary: Settle and archive a monthly invoice
+      description: Requires `billing:read`. Idempotent; when `push` is true and the billing webhook is enabled, pushes the invoice. Audits `invoice_close`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoiceCloseRequest'
+      responses:
+        '200':
+          description: Invoice closed (or already closed)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceCloseResponse'
+        '400':
+          description: Invalid month format.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/billing/reconcile:
+    get:
+      tags:
+        - Billing
+      summary: List historical reconciliation reports
+      description: Requires `billing:read`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Reconciliation reports
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconcileListResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags:
+        - Billing
+      summary: Reconcile an external bill against the local ledger
+      description: Requires `billing:read`. Compares each item by key (and optional model) against local monthly ledger entries, producing per-key/model discrepancies. Audits `billing_reconcile`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReconcileRequest'
+      responses:
+        '200':
+          description: Reconciliation report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconcileResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/billing/sync:
+    post:
+      tags:
+        - Billing
+      summary: Push invoice/usage to the external billing webhook
+      description: Requires `billing:read`. Sends an HMAC-signed webhook for the given month. Audits `billing_sync`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingSyncRequest'
+      responses:
+        '200':
+          description: Sync pushed (inspect `pushed` and `result` for webhook outcome)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingSyncResponse'
+        '400':
+          description: Billing webhook disabled or invalid month.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/audit:
+    get:
+      tags:
+        - Audit
+      summary: Query audit log entries (newest first)
+      description: Requires `audit:read`. Tenant-bound admins are forced to their own organization; global admins may filter with `org`.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5000
+            default: 200
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: actor
+          in: query
+          schema:
+            type: string
+        - name: since
+          in: query
+          schema:
+            type: integer
+          description: Unix epoch milliseconds.
+        - name: until
+          in: query
+          schema:
+            type: integer
+          description: Unix epoch milliseconds.
+        - name: org
+          in: query
+          schema:
+            type: string
+          description: Organization filter (global admins only; ignored for tenant-bound identities).
+      responses:
+        '200':
+          description: Audit entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/audit/verify:
+    get:
+      tags:
+        - Audit
+      summary: Verify SHA-256 hash chain of audit.jsonl(.1)
+      description: Requires `audit:read`. Returns `ok:false` when tampering or a broken chain is detected.
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Chain verification result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditVerifyResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /internal/cluster/snapshot:
+    x-airu-status: experimental
+    get:
+      tags:
+        - Cluster Internal
+      summary: Return the current control-plane snapshot
+      description: |
+        Only available when cluster mode is enabled. Requires HMAC headers `X-Airu-Node`, `X-Airu-Timestamp` and
+        `X-Airu-Signature`, where signature is hex(HMAC-SHA256(secret, timestamp + "\n" + method + "\n" + path + "\n" +
+        sha256hex(body))); timestamp skew greater than 5 minutes is rejected. Returns `{nodeId, updatedAt, config, apiKeys, authState}`.
+        Experimental and exempt from the admin API deprecation window.
+      security:
+        - clusterHmac: []
+      parameters:
+        - $ref: '#/components/parameters/ClusterNodeHeader'
+        - $ref: '#/components/parameters/ClusterTimestampHeader'
+        - $ref: '#/components/parameters/ClusterSignatureHeader'
+      responses:
+        '200':
+          description: Control-plane snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterSnapshot'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /internal/cluster/apply:
+    x-airu-status: experimental
+    post:
+      tags:
+        - Cluster Internal
+      summary: Apply a peer control-plane snapshot
+      description: Only available when cluster mode is enabled and HMAC authentication succeeds. Applies last-write-wins by `updatedAt`. Experimental.
+      security:
+        - clusterHmac: []
+      parameters:
+        - $ref: '#/components/parameters/ClusterNodeHeader'
+        - $ref: '#/components/parameters/ClusterTimestampHeader'
+        - $ref: '#/components/parameters/ClusterSignatureHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClusterSnapshot'
+      responses:
+        '200':
+          description: Snapshot applied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterApplyResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /internal/cluster/revoke:
+    x-airu-status: experimental
+    post:
+      tags:
+        - Cluster Internal
+      summary: Broadcast revocation of a signed session JTI
+      description: Only available when cluster mode is enabled and HMAC authentication succeeds. Experimental.
+      security:
+        - clusterHmac: []
+      parameters:
+        - $ref: '#/components/parameters/ClusterNodeHeader'
+        - $ref: '#/components/parameters/ClusterTimestampHeader'
+        - $ref: '#/components/parameters/ClusterSignatureHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClusterRevokeRequest'
+      responses:
+        '200':
+          description: Revocation applied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: airu_session
+      description: HttpOnly session cookie set by `/api/auth/login` and the OIDC callback.
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Session token returned by `/api/auth/login` (or `AIRU_ADMIN_TOKEN` / `--admin-token`); the `X-Admin-Token` header and `?token=` query fallback are also accepted.
+    gatewayKey:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: '`Bearer airu_...` (or `x-api-key: airu_...` / `api-key: airu_...`) issued by `/api/keys`. When `jwtAuth.enabled`, an inference JWT is accepted in the same header. Enforcement depends on `apiKeys.requireForInference`.'
+    clusterHmac:
+      type: apiKey
+      in: header
+      name: X-Airu-Signature
+      description: 'HMAC-SHA256(secret, timestamp + "\n" + method + "\n" + path + "\n" + sha256hex(body)); requires companion headers `X-Airu-Node` and `X-Airu-Timestamp` (Unix ms, ±5 min skew).'
+  parameters:
+    Username:
+      name: username
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Local account username.
+    SessionId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Session ID (JWT `jti`) returned by `GET /api/auth/sessions`.
+    ReportSessionId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{1,80}$'
+      description: Report session ID.
+    ApiKeyId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+      description: API key record ID.
+    ClusterNodeHeader:
+      name: X-Airu-Node
+      in: header
+      required: true
+      schema:
+        type: string
+      description: Sending node ID.
+    ClusterTimestampHeader:
+      name: X-Airu-Timestamp
+      in: header
+      required: true
+      schema:
+        type: string
+      description: Unix epoch milliseconds; must be within 5 minutes of the receiver clock.
+    ClusterSignatureHeader:
+      name: X-Airu-Signature
+      in: header
+      required: true
+      schema:
+        type: string
+      description: Hex-encoded HMAC-SHA256 over timestamp, method, path and SHA-256 of the request body.
+  responses:
+    BadRequest:
+      description: Invalid request body, query parameter or validation error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Unauthorized:
+      description: Missing or invalid credential; or admin login required.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Forbidden:
+      description: Authenticated but lacking the required permission, organization scope or MFA enrollment.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    NotFound:
+      description: Resource, route or module not found.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    MethodNotAllowed:
+      description: HTTP method is not supported for this route.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    ServiceUnavailable:
+      description: Required subsystem is not initialized or temporarily unavailable.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    OpenAIError:
+      description: OpenAI-style error (`{"error":{"message":"...","type":"...","param":null,"code":"..."}}`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/OpenAIError'
+    InferenceUnauthorized:
+      description: Missing, invalid, revoked, expired or disallowed credential (`missing_api_key`, `invalid_api_key`, `invalid_jwt`, `model_not_allowed`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/OpenAIError'
+    InferenceSuccess:
+      description: 'Upstream response passed through unchanged: JSON, or `text/event-stream` when streaming is requested.'
+      headers:
+        X-Gateway-Upstream-Id:
+          description: Selected upstream instance ID.
+          schema:
+            type: string
+        X-Gateway-Upstream-Name:
+          description: URL-escaped upstream instance name.
+          schema:
+            type: string
+        X-Gateway-Model:
+          description: URL-escaped canonical model name used for routing.
+          schema:
+            type: string
+        X-Gateway-Trace-Id:
+          description: Request trace ID (also used in logs and tracing spans).
+          schema:
+            type: string
+        X-Gateway-Attempt:
+          description: 1-based upstream attempt number (incremented on retries).
+          schema:
+            type: integer
+        X-Gateway-Cache:
+          description: 'Cache outcome for non-streaming JSON inference: `HIT`, `MISS` or `SEMANTIC`.'
+          schema:
+            type: string
+            enum:
+              - HIT
+              - MISS
+              - SEMANTIC
+        X-Gateway-Cache-Coalesced:
+          description: '`true` when a singleflight waiter received a coalesced cached response.'
+          schema:
+            type: string
+        X-Gateway-Hedge:
+          description: '`true` when a hedged duplicate request won the race.'
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+        text/event-stream:
+          schema:
+            type: string
+  schemas:
+    Ok:
+      type: object
+      required:
+        - ok
+      properties:
+        ok:
+          type: boolean
+      additionalProperties: true
+    OkMessage:
+      type: object
+      required:
+        - ok
+      properties:
+        ok:
+          type: boolean
+        message:
+          type: string
+      additionalProperties: true
+    ApiError:
+      type: object
+      required:
+        - ok
+        - error
+      properties:
+        ok:
+          type: boolean
+          description: Always `false` for error responses.
+        error:
+          type: string
+          description: Human-readable error message (not part of the compatibility contract).
+        code:
+          type: string
+          description: Stable machine-readable error code (e.g. `validation_error`, `forbidden`, `not_found`, `conflict`, `unauthorized`); populated by the shared API error helper and for many explicit error paths. Clients should branch on `code`/HTTP status rather than the human-readable `error` text.
+        errors:
+          type: array
+          items:
+            type: string
+          description: Optional field-level validation errors.
+        mfaRequired:
+          type: boolean
+        retryAfter:
+          type: integer
+      additionalProperties: true
+    OpenAIError:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - message
+            - type
+            - code
+          properties:
+            message:
+              type: string
+            type:
+              type: string
+            param:
+              type:
+                - string
+                - 'null'
+            code:
+              type:
+                - string
+                - 'null'
+          additionalProperties: true
+      additionalProperties: true
+    Health:
+      type: object
+      required:
+        - ok
+      properties:
+        ok:
+          type: boolean
+        service:
+          type: string
+        version:
+          type: string
+        role:
+          type: string
+        pid:
+          type: integer
+        uptimeMs:
+          type: integer
+        shuttingDown:
+          type: boolean
+        shutdownReason:
+          type: string
+        worker:
+          type: object
+          additionalProperties: true
+        watchdog:
+          type: object
+          additionalProperties: true
+      additionalProperties: true
+    LoginRequest:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+        mfaCode:
+          type: string
+          description: TOTP code or recovery code. `code` and `otp` are accepted as aliases.
+        code:
+          type: string
+          description: Alias for `mfaCode`.
+        otp:
+          type: string
+          description: Alias for `mfaCode`.
+    LoginResponse:
+      type: object
+      required:
+        - ok
+        - token
+        - username
+        - role
+        - expiresAt
+        - ttlMs
+      properties:
+        ok:
+          type: boolean
+        token:
+          type: string
+        username:
+          type: string
+        role:
+          type: string
+          enum:
+            - viewer
+            - admin
+            - org_admin
+            - superuser
+        org:
+          type: string
+        roleLabel:
+          type: string
+        expiresAt:
+          type: integer
+          description: Unix epoch milliseconds.
+        ttlMs:
+          type: integer
+        via:
+          type: string
+          enum:
+            - password
+            - ldap
+        mfaEnrollmentRequired:
+          type: boolean
+      additionalProperties: true
+    SessionInfo:
+      type: object
+      required:
+        - ok
+      properties:
+        ok:
+          type: boolean
+        authenticated:
+          type: boolean
+        role:
+          type: string
+          enum:
+            - viewer
+            - admin
+            - org_admin
+            - superuser
+        username:
+          type: string
+        roleLabel:
+          type: string
+        canEdit:
+          type: boolean
+        canEditSuper:
+          type: boolean
+        via:
+          type: string
+        org:
+          type: string
+        permissions:
+          type: array
+          items:
+            type: string
+        mfaEnrollmentRequired:
+          type: boolean
+        canChangePassword:
+          type: boolean
+        oidcEnabled:
+          type: boolean
+        ldapEnabled:
+          type: boolean
+      additionalProperties: true
+    ChangePasswordRequest:
+      type: object
+      required:
+        - oldPassword
+        - newPassword
+      properties:
+        oldPassword:
+          type: string
+          format: password
+        newPassword:
+          type: string
+          format: password
+    ChangePasswordResponse:
+      type: object
+      required:
+        - ok
+        - token
+        - username
+        - role
+      properties:
+        ok:
+          type: boolean
+        token:
+          type: string
+        username:
+          type: string
+        role:
+          type: string
+          enum:
+            - viewer
+            - admin
+            - org_admin
+            - superuser
+        roleLabel:
+          type: string
+        expiresAt:
+          type: integer
+        ttlMs:
+          type: integer
+        message:
+          type: string
+      additionalProperties: true
+    MfaStatus:
+      type: object
+      required:
+        - ok
+        - enabled
+        - pending
+      properties:
+        ok:
+          type: boolean
+        enabled:
+          type: boolean
+        pending:
+          type: boolean
+    MfaSetupResponse:
+      type: object
+      required:
+        - ok
+        - secret
+        - otpauthUrl
+      properties:
+        ok:
+          type: boolean
+        secret:
+          type: string
+        otpauthUrl:
+          type: string
+        issuer:
+          type: string
+          const: Airu
+        digits:
+          type: integer
+          const: 6
+        period:
+          type: integer
+          const: 30
+    MfaEnableRequest:
+      type: object
+      properties:
+        code:
+          type: string
+          description: 6-digit TOTP code. `mfaCode` is accepted as an alias.
+        mfaCode:
+          type: string
+          description: Alias for `code`.
+    MfaEnableResponse:
+      type: object
+      required:
+        - ok
+        - recoveryCodes
+      properties:
+        ok:
+          type: boolean
+        recoveryCodes:
+          type: array
+          items:
+            type: string
+          description: 8 one-time recovery codes (returned once).
+        message:
+          type: string
+    MfaDisableRequest:
+      type: object
+      required:
+        - password
+      properties:
+        password:
+          type: string
+          format: password
+        code:
+          type: string
+          description: TOTP or recovery code. `mfaCode` is accepted as an alias.
+        mfaCode:
+          type: string
+          description: Alias for `code`.
+    SessionSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Session JTI.
+        createdAt:
+          type: integer
+        expiresAt:
+          type: integer
+        via:
+          type: string
+        ip:
+          type: string
+        userAgent:
+          type: string
+        current:
+          type: boolean
+        org:
+          type: string
+        mfaEnrollRequired:
+          type: boolean
+      additionalProperties: true
+    SessionListResponse:
+      type: object
+      required:
+        - ok
+        - sessions
+      properties:
+        ok:
+          type: boolean
+        sessions:
+          type: array
+          items:
+            $ref: '#/components/schemas/SessionSummary'
+        current:
+          type: string
+          description: JTI of the session used for this request.
+      additionalProperties: true
+    SessionRevokeResponse:
+      type: object
+      required:
+        - ok
+      properties:
+        ok:
+          type: boolean
+        current:
+          type: boolean
+          description: True when the revoked session was the caller's current session.
+        message:
+          type: string
+      additionalProperties: true
+    RevokeOthersResponse:
+      type: object
+      required:
+        - ok
+        - revoked
+      properties:
+        ok:
+          type: boolean
+        revoked:
+          type: integer
+        message:
+          type: string
+      additionalProperties: true
+    LocalUserInput:
+      type: object
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+        role:
+          type: string
+          enum:
+            - viewer
+            - admin
+            - org_admin
+            - superuser
+        org:
+          type: string
+        permissions:
+          type: array
+          items:
+            type: string
+            enum:
+              - config:read
+              - config:write
+              - keys:manage
+              - audit:read
+              - billing:read
+              - reports:manage
+              - users:manage
+              - super:manage
+              - cache:manage
+              - tenant:manage
+              - '*'
+        disabled:
+          type: boolean
+    LocalUserView:
+      type: object
+      required:
+        - username
+        - role
+        - permissions
+        - mfaEnabled
+      properties:
+        username:
+          type: string
+        role:
+          type: string
+          enum:
+            - viewer
+            - admin
+            - org_admin
+            - superuser
+        roleLabel:
+          type: string
+        org:
+          type: string
+        permissions:
+          type: array
+          items:
+            type: string
+        disabled:
+          type: boolean
+        builtin:
+          type: boolean
+        local:
+          type: boolean
+        mfaEnabled:
+          type: boolean
+        updatedAt:
+          type: integer
+      additionalProperties: true
+    UserListResponse:
+      type: object
+      required:
+        - ok
+        - users
+      properties:
+        ok:
+          type: boolean
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/LocalUserView'
+    UserResponse:
+      type: object
+      required:
+        - ok
+        - user
+      properties:
+        ok:
+          type: boolean
+        user:
+          $ref: '#/components/schemas/LocalUserView'
+        message:
+          type: string
+      additionalProperties: true
+    Config:
+      type: object
+      description: |
+        Normalized gateway configuration (`config.json`). Schema version is `version` (currently 1). Additive fields are
+        backward-compatible and do not bump the schema version; see `docs/CONFIG_MIGRATION.md` and `docs/config.schema.json`.
+      properties:
+        version:
+          type: integer
+          description: Config schema version.
+        auth:
+          type: object
+          additionalProperties: true
+        scheduler:
+          type: object
+          additionalProperties: true
+        collector:
+          type: object
+          additionalProperties: true
+        proxy:
+          type: object
+          additionalProperties: true
+        logging:
+          type: object
+          additionalProperties: true
+        watchdog:
+          type: object
+          additionalProperties: true
+        affinity:
+          type: object
+          additionalProperties: true
+        dynamicPool:
+          type: object
+          additionalProperties: true
+        rateLimit:
+          type: object
+          additionalProperties: true
+        report:
+          type: object
+          additionalProperties: true
+        ipBlock:
+          type: object
+          additionalProperties: true
+        lowPriorityIps:
+          type: object
+          additionalProperties: true
+        vip:
+          type: object
+          additionalProperties: true
+        observability:
+          type: object
+          additionalProperties: true
+        apiKeys:
+          type: object
+          additionalProperties: true
+        timeSchedule:
+          $ref: '#/components/schemas/TimeScheduleConfig'
+        cluster:
+          type: object
+          additionalProperties: true
+        cors:
+          type: object
+          additionalProperties: true
+        cache:
+          type: object
+          additionalProperties: true
+        hooks:
+          type: object
+          additionalProperties: true
+        guardrails:
+          type: object
+          additionalProperties: true
+        teams:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        organizations:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        securityHeaders:
+          type: object
+          additionalProperties: true
+        sso:
+          type: object
+          additionalProperties: true
+        oidc:
+          type: object
+          additionalProperties: true
+        ldap:
+          type: object
+          additionalProperties: true
+        jwtAuth:
+          type: object
+          additionalProperties: true
+        encryption:
+          type: object
+          additionalProperties: true
+        distributed:
+          type: object
+          additionalProperties: true
+        billing:
+          type: object
+          additionalProperties: true
+        modelDiscovery:
+          type: object
+          additionalProperties: true
+        mfaPolicy:
+          type: object
+          additionalProperties: true
+        listeners:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        datasources:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        upstreams:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        models:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+      additionalProperties: true
+    ConfigMeta:
+      type: object
+      properties:
+        version:
+          type: string
+        role:
+          type: string
+        username:
+          type: string
+        org:
+          type: string
+        authenticated:
+          type: boolean
+        canEdit:
+          type: boolean
+        canEditSuper:
+          type: boolean
+        mfaEnrollmentRequired:
+          type: boolean
+        authEnabled:
+          type: boolean
+        adminAuth:
+          type: boolean
+        requireApiKey:
+          type: boolean
+        oidcEnabled:
+          type: boolean
+        ldapEnabled:
+          type: boolean
+        permissions:
+          type: array
+          items:
+            type: string
+        configPath:
+          type: string
+        dataDir:
+          type: string
+      additionalProperties: true
+    ConfigGetResponse:
+      type: object
+      required:
+        - ok
+        - config
+        - revision
+      properties:
+        ok:
+          type: boolean
+        config:
+          $ref: '#/components/schemas/Config'
+        revision:
+          type: integer
+        presets:
+          type: object
+          additionalProperties: true
+        meta:
+          $ref: '#/components/schemas/ConfigMeta'
+      additionalProperties: true
+    ConfigUpdateRequest:
+      type: object
+      description: 'Either `{config: <Config>}` or the raw Config object itself.'
+      properties:
+        config:
+          $ref: '#/components/schemas/Config'
+      additionalProperties: true
+    ConfigUpdateResponse:
+      type: object
+      required:
+        - ok
+        - config
+        - revision
+      properties:
+        ok:
+          type: boolean
+        config:
+          $ref: '#/components/schemas/Config'
+        revision:
+          type: integer
+        message:
+          type: string
+      additionalProperties: true
+    TenantConfig:
+      type: object
+      properties:
+        org:
+          type: string
+        models:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        upstreams:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        teams:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        organization:
+          type: object
+          additionalProperties: true
+        rateLimit:
+          type: object
+          additionalProperties: true
+        currency:
+          type: string
+      additionalProperties: true
+    TenantConfigResponse:
+      type: object
+      required:
+        - ok
+        - config
+        - org
+      properties:
+        ok:
+          type: boolean
+        config:
+          $ref: '#/components/schemas/TenantConfig'
+        org:
+          type: string
+        message:
+          type: string
+      additionalProperties: true
+    TenantConfigRequest:
+      type: object
+      description: 'Partial tenant config (or `{config: {...}}`); usually the tenant view returned by GET with edits.'
+      properties:
+        config:
+          $ref: '#/components/schemas/TenantConfig'
+      additionalProperties: true
+    DatasourceTestRequest:
+      type: object
+      description: 'Either `{datasource: {...}}` or the datasource object fields at the top level.'
+      properties:
+        datasource:
+          type: object
+          additionalProperties: true
+      additionalProperties: true
+    DatasourceTestResult:
+      type: object
+      required:
+        - ok
+      properties:
+        ok:
+          type: boolean
+        latencyMs:
+          type: integer
+        sample:
+          description: Sample value returned by `vector(1)` when available.
+        error:
+          type: string
+      additionalProperties: true
+    UpstreamTestRequest:
+      type: object
+      required:
+        - baseUrl
+      properties:
+        baseUrl:
+          type: string
+        apiKey:
+          type: string
+          format: password
+    UpstreamTestResult:
+      type: object
+      required:
+        - ok
+      properties:
+        ok:
+          type: boolean
+        latencyMs:
+          type: integer
+        status:
+          type: integer
+        error:
+          type: string
+        models:
+          type: array
+          items:
+            type: string
+        modelCount:
+          type: integer
+        noModelsEndpoint:
+          type: boolean
+        note:
+          type: string
+      additionalProperties: true
+    DiscoveryResponse:
+      type: object
+      required:
+        - ok
+        - discovery
+      properties:
+        ok:
+          type: boolean
+        discovery:
+          type: object
+          additionalProperties: true
+    CacheInvalidateRequest:
+      type: object
+      properties:
+        model:
+          type: string
+        keyId:
+          type: string
+        key:
+          type: string
+          description: Alias for `keyId`.
+        org:
+          type: string
+    CacheInvalidateResponse:
+      type: object
+      required:
+        - ok
+      properties:
+        ok:
+          type: boolean
+        model:
+          type: string
+        keyId:
+          type: string
+        org:
+          type: string
+        removed:
+          type: integer
+        semanticRemoved:
+          type: integer
+        message:
+          type: string
+      additionalProperties: true
+    LogRecord:
+      type: object
+      required:
+        - id
+        - ts
+        - level
+        - type
+        - text
+      properties:
+        id:
+          type: integer
+        ts:
+          type: integer
+        level:
+          type: string
+        type:
+          type: string
+        text:
+          type: string
+        model:
+          type: string
+        upstreamId:
+          type: string
+        ip:
+          type: string
+      additionalProperties: true
+    LogsResponse:
+      type: object
+      required:
+        - logs
+        - lastId
+      properties:
+        logs:
+          type: array
+          items:
+            $ref: '#/components/schemas/LogRecord'
+        lastId:
+          type: integer
+    Model:
+      type: object
+      required:
+        - id
+        - object
+      properties:
+        id:
+          type: string
+        object:
+          type: string
+          const: model
+        created:
+          type: integer
+        owned_by:
+          type: string
+          description: '`airu` for configured models, `airu-discovered` for discovered models.'
+        root:
+          type: string
+          description: Canonical model name when `id` is an alias.
+      additionalProperties: true
+    ModelList:
+      type: object
+      required:
+        - object
+        - data
+      properties:
+        object:
+          type: string
+          const: list
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Model'
+    ChatCompletionRequest:
+      type: object
+      required:
+        - model
+        - messages
+      properties:
+        model:
+          type: string
+        messages:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        stream:
+          type: boolean
+          default: false
+        max_tokens:
+          type: integer
+        max_completion_tokens:
+          type: integer
+        temperature:
+          type: number
+        top_p:
+          type: number
+        tools:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        user:
+          type: string
+      additionalProperties: true
+    CompletionRequest:
+      type: object
+      required:
+        - model
+        - prompt
+      properties:
+        model:
+          type: string
+        prompt:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+        stream:
+          type: boolean
+          default: false
+        max_tokens:
+          type: integer
+        temperature:
+          type: number
+      additionalProperties: true
+    EmbeddingsRequest:
+      type: object
+      required:
+        - model
+        - input
+      properties:
+        model:
+          type: string
+        input:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+        encoding_format:
+          type: string
+        dimensions:
+          type: integer
+      additionalProperties: true
+    ResponsesRequest:
+      type: object
+      required:
+        - model
+        - input
+      properties:
+        model:
+          type: string
+        input:
+          description: Prompt/input payload accepted by the upstream Responses API (string or structured content).
+        instructions:
+          type: string
+        stream:
+          type: boolean
+          default: false
+        max_output_tokens:
+          type: integer
+        tools:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+      additionalProperties: true
+    InferencePassthroughRequest:
+      type: object
+      required:
+        - model
+      properties:
+        model:
+          type: string
+          description: Model name or alias used for routing. Required in the JSON body for all `/v1/*` passthrough endpoints.
+        stream:
+          type: boolean
+          default: false
+      additionalProperties: true
+    Overview:
+      type: object
+      description: Runtime snapshot assembled from live gateway state.
+      properties:
+        now:
+          type: integer
+        version:
+          type: string
+        role:
+          type: string
+        pid:
+          type: integer
+        configRevision:
+          type: integer
+        uptimeSec:
+          type: number
+        health:
+          type: object
+          additionalProperties: true
+        totals:
+          type: object
+          additionalProperties: true
+        listeners:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        models:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        upstreams:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        datasources:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        rateLimit:
+          type: object
+          additionalProperties: true
+        report:
+          type: object
+          additionalProperties: true
+        ipBlock:
+          type: object
+          additionalProperties: true
+        lowPriorityIps:
+          type: object
+          additionalProperties: true
+        vip:
+          type: object
+          additionalProperties: true
+        apiKeys:
+          type: object
+          additionalProperties: true
+        cache:
+          type: object
+          additionalProperties: true
+        distributed:
+          type: object
+          additionalProperties: true
+        jwtAuth:
+          type: object
+          additionalProperties: true
+        modelDiscovery:
+          type: object
+          additionalProperties: true
+        leader:
+          type: object
+          additionalProperties: true
+        watchdog:
+          type: object
+          additionalProperties: true
+        scheduler:
+          type: object
+          additionalProperties: true
+      additionalProperties: true
+    APIKeyRateLimit:
+      type: object
+      description: Per-key overrides; omitted fields inherit the global `rateLimit.*PerKey` values, 0 means unlimited, and `budgetUsd` is a lifetime USD cap independent of `rateLimit.enabled`.
+      properties:
+        rpm:
+          type: number
+          minimum: 0
+        tpm:
+          type: number
+          minimum: 0
+        concurrency:
+          type: number
+          minimum: 0
+        dailyRequests:
+          type: number
+          minimum: 0
+        dailyTokens:
+          type: number
+          minimum: 0
+        monthlyRequests:
+          type: number
+          minimum: 0
+        monthlyTokens:
+          type: number
+          minimum: 0
+        budgetUsd:
+          type: number
+          minimum: 0
+        dailyBudgetUsd:
+          type: number
+          minimum: 0
+        monthlyBudgetUsd:
+          type: number
+          minimum: 0
+    APIKeyRecord:
+      type: object
+      required:
+        - id
+        - name
+        - prefix
+        - last4
+        - active
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        prefix:
+          type: string
+        last4:
+          type: string
+        note:
+          type: string
+        team:
+          type: string
+        org:
+          type: string
+        createdAt:
+          type: integer
+        createdBy:
+          type: string
+        expiresAt:
+          type: integer
+        revokedAt:
+          type: integer
+        lastUsedAt:
+          type: integer
+        active:
+          type: boolean
+        lastRotatedAt:
+          type: integer
+        models:
+          type: array
+          items:
+            type: string
+          description: All-day allowed models (combined with offPeakModels when either list is non-empty).
+        offPeakModels:
+          type: array
+          items:
+            type: string
+          description: Models allowed only during off-peak hours; rejected with 403 model_offpeak_only while busy.
+        rateLimit:
+          $ref: '#/components/schemas/APIKeyRateLimit'
+        upstreamCredentialIds:
+          type: array
+          items:
+            type: string
+        requests:
+          type: integer
+        tokens:
+          type: integer
+        promptTokens:
+          type: integer
+        completionTokens:
+          type: integer
+        costUsd:
+          type: number
+        errors:
+          type: integer
+        expiringSoon:
+          type: boolean
+        dailyCostUsd:
+          type: number
+        monthlyCostUsd:
+          type: number
+      additionalProperties: true
+    APIKeyStats:
+      type: object
+      properties:
+        active:
+          type: integer
+        revoked:
+          type: integer
+        expired:
+          type: integer
+        total:
+          type: integer
+    APIKeyListResponse:
+      type: object
+      required:
+        - ok
+        - keys
+      properties:
+        ok:
+          type: boolean
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/APIKeyRecord'
+        stats:
+          $ref: '#/components/schemas/APIKeyStats'
+        requireForInference:
+          type: boolean
+        forwardClientKey:
+          type: boolean
+        expiryWarningDays:
+          type: integer
+        timeSchedule:
+          $ref: '#/components/schemas/TimeScheduleStatus'
+      additionalProperties: true
+    APIKeyCreateRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+        note:
+          type: string
+        expiresAt:
+          type: integer
+          description: Unix epoch milliseconds.
+        models:
+          type: array
+          items:
+            type: string
+          description: All-day allowed model names. Both models and offPeakModels empty means all models at all times; if only offPeakModels is set there are no all-day models.
+        offPeakModels:
+          type: array
+          items:
+            type: string
+          description: Model names allowed only during off-peak hours (rejected with 403 model_offpeak_only while busy). Must not overlap models.
+        rateLimit:
+          $ref: '#/components/schemas/APIKeyRateLimit'
+        upstreamCredentials:
+          type: object
+          additionalProperties:
+            type: string
+          description: Per-upstream tenant credential mapping (stored server-side only).
+        team:
+          type: string
+          description: Team/project name for grouping and team budgets.
+        org:
+          type: string
+          description: Organization binding (global admins only; tenant admins are forced to their own organization).
+    APIKeySecretResponse:
+      type: object
+      required:
+        - ok
+        - key
+        - record
+      properties:
+        ok:
+          type: boolean
+        key:
+          type: string
+          pattern: '^airu_[0-9a-f]{48}$'
+          description: Plaintext secret, returned only once.
+        record:
+          $ref: '#/components/schemas/APIKeyRecord'
+        message:
+          type: string
+      additionalProperties: true
+    APIKeyUpdateRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+        note:
+          type: string
+        team:
+          type: string
+        expiresAt:
+          type: integer
+          description: Unix epoch milliseconds; 0 clears expiry.
+        models:
+          type: array
+          items:
+            type: string
+          description: All-day allowed model names (replaces the existing list).
+        offPeakModels:
+          type: array
+          items:
+            type: string
+          description: Off-peak-only model names (replaces the existing list); must not overlap models.
+    APIKeyUpdateResponse:
+      type: object
+      required:
+        - ok
+        - record
+      properties:
+        ok:
+          type: boolean
+        record:
+          $ref: '#/components/schemas/APIKeyRecord'
+        message:
+          type: string
+      additionalProperties: true
+    TimeScheduleConfig:
+      type: object
+      description: Weekly recurring busy/off-peak schedule configuration.
+      properties:
+        enabled:
+          type: boolean
+        timezone:
+          type: string
+        mode:
+          type: string
+          enum:
+            - busy
+            - offPeak
+        windows:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScheduleWindow'
+      additionalProperties: true
+    TimeScheduleStatus:
+      type: object
+      description: Effective busy/off-peak schedule and current server-side evaluation.
+      properties:
+        enabled:
+          type: boolean
+        mode:
+          type: string
+          enum:
+            - busy
+            - offPeak
+        timezone:
+          type: string
+        windows:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScheduleWindow'
+        busy:
+          type: boolean
+        state:
+          type: string
+          enum:
+            - disabled
+            - busy
+            - offPeak
+        now:
+          type: string
+          description: Current time formatted in the schedule timezone.
+        evaluatedAt:
+          type: integer
+      additionalProperties: true
+    ScheduleWindow:
+      type: object
+      required:
+        - days
+        - start
+        - end
+      properties:
+        days:
+          type: array
+          items:
+            type: string
+            enum:
+              - mon
+              - tue
+              - wed
+              - thu
+              - fri
+              - sat
+              - sun
+        start:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+        end:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+    APIKeySettingsRequest:
+      type: object
+      properties:
+        requireForInference:
+          type: boolean
+        forwardClientKey:
+          type: boolean
+    APIKeySettingsResponse:
+      type: object
+      required:
+        - ok
+      properties:
+        ok:
+          type: boolean
+        requireForInference:
+          type: boolean
+        forwardClientKey:
+          type: boolean
+        message:
+          type: string
+      additionalProperties: true
+    APIKeyRevokeResponse:
+      type: object
+      required:
+        - ok
+      properties:
+        ok:
+          type: boolean
+        record:
+          $ref: '#/components/schemas/APIKeyRecord'
+        message:
+          type: string
+      additionalProperties: true
+    AuditEntry:
+      type: object
+      required:
+        - id
+        - time
+        - actor
+        - role
+        - ip
+        - action
+        - ok
+      properties:
+        id:
+          type: integer
+        time:
+          type: integer
+          description: Unix epoch milliseconds.
+        actor:
+          type: string
+        role:
+          type: string
+        org:
+          type: string
+        ip:
+          type: string
+        action:
+          type: string
+        target:
+          type: string
+        detail:
+          type: string
+        ok:
+          type: boolean
+        prevHash:
+          type: string
+        hash:
+          type: string
+      additionalProperties: true
+    AuditListResponse:
+      type: object
+      required:
+        - ok
+        - total
+        - entries
+      properties:
+        ok:
+          type: boolean
+        total:
+          type: integer
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEntry'
+      additionalProperties: true
+    AuditVerifyResponse:
+      type: object
+      required:
+        - ok
+        - verified
+      properties:
+        ok:
+          type: boolean
+        verified:
+          type: integer
+        message:
+          type: string
+    ReportSessionMeta:
+      type: object
+      required:
+        - id
+        - name
+        - status
+        - startAt
+        - createdAt
+        - live
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        note:
+          type: string
+        status:
+          type: string
+        startAt:
+          type: integer
+        endAt:
+          type:
+            - integer
+            - 'null'
+        createdAt:
+          type: integer
+        auto:
+          type: boolean
+        autoStopAt:
+          type: integer
+        trigger:
+          type: string
+        stoppedReason:
+          type: string
+        elapsedMs:
+          type: integer
+        sampleCount:
+          type: integer
+        live:
+          type: boolean
+      additionalProperties: true
+    ReportResources:
+      type: object
+      properties:
+        rssMbPeak:
+          type: number
+        heapUsedMbPeak:
+          type: number
+        eventLoopLagMsPeak:
+          type: number
+    ReportSummary:
+      type: object
+      description: Aggregated metrics for a report session.
+      properties:
+        durationMs:
+          type: integer
+        startAt:
+          type: integer
+        endAt:
+          type: integer
+        requests:
+          type: integer
+        success:
+          type: integer
+        errors:
+          type: integer
+        clientErrors:
+          type: integer
+        clientAborts:
+          type: integer
+        retries:
+          type: integer
+        successRate:
+          type:
+            - number
+            - 'null'
+        errorRate:
+          type:
+            - number
+            - 'null'
+        qpsAvg:
+          type: number
+        qpsPeak:
+          type: number
+        rpmAvg:
+          type: number
+        rpmPeak:
+          type: number
+        activeAvg:
+          type: number
+        activePeak:
+          type: integer
+        activeStreamsAvg:
+          type: number
+        activeStreamsPeak:
+          type: integer
+        activeTokensAvg:
+          type: number
+        activeTokensPeak:
+          type: integer
+        tokensIn:
+          type: integer
+        tokensOut:
+          type: integer
+        tokensTotal:
+          type: integer
+        tpsAvg:
+          type: number
+        tpmAvg:
+          type: number
+        tpmPeak:
+          type: number
+        ttftCount:
+          type: integer
+        ttftAvgMs:
+          type:
+            - number
+            - 'null'
+        ttftP50Ms:
+          type:
+            - number
+            - 'null'
+        ttftP95Ms:
+          type:
+            - number
+            - 'null'
+        rateLimited:
+          type: integer
+        statusCodes:
+          type: object
+          additionalProperties:
+            type: integer
+        resources:
+          $ref: '#/components/schemas/ReportResources'
+      additionalProperties: true
+    ReportModel:
+      type: object
+      properties:
+        name:
+          type: string
+        completed:
+          type: integer
+        success:
+          type: integer
+        errors:
+          type: integer
+        clientErrors:
+          type: integer
+        clientAborts:
+          type: integer
+        successRate:
+          type:
+            - number
+            - 'null'
+        tokensIn:
+          type: integer
+        tokensOut:
+          type: integer
+        ttftAvgMs:
+          type:
+            - number
+            - 'null'
+        activePeak:
+          type: integer
+        sharePct:
+          type: number
+      additionalProperties: true
+    ReportUpstream:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        attempts:
+          type: integer
+        tokens:
+          type: integer
+        errors:
+          type: integer
+        activePeak:
+          type: integer
+        inflightTokensPeak:
+          type: integer
+        avgScore:
+          type:
+            - number
+            - 'null'
+        overloadedPct:
+          type: number
+        coolingPct:
+          type: number
+        poolQueuedPeak:
+          type: integer
+        samples:
+          type: integer
+      additionalProperties: true
+    ReportSeriesPoint:
+      type: object
+      properties:
+        t:
+          type: integer
+        dtMs:
+          type: integer
+        active:
+          type: number
+        activeMax:
+          type: integer
+        activeStreams:
+          type: number
+        activeTokens:
+          type: integer
+        completed:
+          type: integer
+        success:
+          type: integer
+        errors:
+          type: integer
+        clientErrors:
+          type: integer
+        clientAborts:
+          type: integer
+        retries:
+          type: integer
+        rateLimited:
+          type: integer
+        tokensIn:
+          type: integer
+        tokensOut:
+          type: integer
+        ttftAvgMs:
+          type:
+            - number
+            - 'null'
+        qps:
+          type: number
+        rpm:
+          type: number
+        tps:
+          type: number
+      additionalProperties: true
+    ReportRecommendation:
+      type: object
+      properties:
+        level:
+          type: string
+        title:
+          type: string
+        text:
+          type: string
+    Report:
+      type: object
+      required:
+        - id
+        - name
+        - status
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        note:
+          type: string
+        source:
+          type: string
+        status:
+          type: string
+        live:
+          type: boolean
+        automatic:
+          type: boolean
+        trigger:
+          type: string
+        stoppedReason:
+          type: string
+        generatedAt:
+          type: integer
+        startAt:
+          type: integer
+        endAt:
+          type: integer
+        durationMs:
+          type: integer
+        summary:
+          $ref: '#/components/schemas/ReportSummary'
+        models:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportModel'
+        upstreams:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportUpstream'
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportSeriesPoint'
+        recommendations:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportRecommendation'
+      additionalProperties: true
+    ReportStatus:
+      type: object
+      required:
+        - ok
+      properties:
+        ok:
+          type: boolean
+        recording:
+          anyOf:
+            - $ref: '#/components/schemas/ReportSessionMeta'
+            - type: 'null'
+        sessions:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportSessionMeta'
+        history:
+          type: object
+          additionalProperties: true
+        config:
+          type: object
+          additionalProperties: true
+        autoPeak:
+          type: object
+          additionalProperties: true
+        serverNow:
+          type: integer
+      additionalProperties: true
+    ReportStartRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        note:
+          type: string
+        durationMin:
+          type: number
+          description: Optional duration in minutes before automatic stop.
+    ReportStartResponse:
+      type: object
+      required:
+        - ok
+      properties:
+        ok:
+          type: boolean
+        recording:
+          $ref: '#/components/schemas/ReportSessionMeta'
+        status:
+          $ref: '#/components/schemas/ReportStatus'
+      additionalProperties: true
+    ReportStopRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Optional active session ID to verify before stopping.
+    ReportStopResponse:
+      type: object
+      required:
+        - ok
+      properties:
+        ok:
+          type: boolean
+        report:
+          $ref: '#/components/schemas/Report'
+        session:
+          $ref: '#/components/schemas/ReportSessionMeta'
+        status:
+          $ref: '#/components/schemas/ReportStatus'
+      additionalProperties: true
+    ReportHistoryRequest:
+      type: object
+      required:
+        - from
+        - to
+      properties:
+        from:
+          type: number
+          description: Range start in Unix epoch milliseconds.
+        to:
+          type: number
+          description: Range end in Unix epoch milliseconds.
+        name:
+          type: string
+        note:
+          type: string
+        format:
+          type: string
+          enum:
+            - json
+            - csv
+          default: json
+    ReportHistoryResponse:
+      type: object
+      required:
+        - ok
+      properties:
+        ok:
+          type: boolean
+        report:
+          $ref: '#/components/schemas/Report'
+        session:
+          $ref: '#/components/schemas/ReportSessionMeta'
+      additionalProperties: true
+    ReportSessionResponse:
+      type: object
+      required:
+        - ok
+      properties:
+        ok:
+          type: boolean
+        session:
+          $ref: '#/components/schemas/ReportSessionMeta'
+        report:
+          $ref: '#/components/schemas/Report'
+      additionalProperties: true
+    ReportDeleteResponse:
+      type: object
+      required:
+        - ok
+        - id
+      properties:
+        ok:
+          type: boolean
+        id:
+          type: string
+    UsageBucket:
+      type: object
+      required:
+        - bucket
+      properties:
+        bucket:
+          type: string
+          description: Bucket key (hour/day/month depending on granularity).
+        requests:
+          type: integer
+        promptTokens:
+          type: integer
+        completionTokens:
+          type: integer
+        cachedTokens:
+          type: integer
+        audioPromptTokens:
+          type: integer
+        audioCompletionTokens:
+          type: integer
+        images:
+          type: integer
+        inputCost:
+          type: number
+        cachedCost:
+          type: number
+        audioInputCost:
+          type: number
+        audioOutputCost:
+          type: number
+        imageCost:
+          type: number
+        costUsd:
+          type: number
+        estimatedRequests:
+          type: integer
+      additionalProperties: true
+    BillingUsageResponse:
+      type: object
+      required:
+        - ok
+        - granularity
+        - from
+        - to
+        - buckets
+      properties:
+        ok:
+          type: boolean
+        granularity:
+          type: string
+          enum:
+            - hour
+            - day
+            - month
+        from:
+          type: integer
+        to:
+          type: integer
+        org:
+          type: string
+        buckets:
+          type: array
+          items:
+            $ref: '#/components/schemas/UsageBucket'
+      additionalProperties: true
+    InvoiceLine:
+      type: object
+      properties:
+        org:
+          type: string
+        team:
+          type: string
+        keyId:
+          type: string
+        keyName:
+          type: string
+        model:
+          type: string
+        requests:
+          type: integer
+        promptTokens:
+          type: integer
+        completionTokens:
+          type: integer
+        cachedTokens:
+          type: integer
+        audioPromptTokens:
+          type: integer
+        audioCompletionTokens:
+          type: integer
+        images:
+          type: integer
+        inputCost:
+          type: number
+        cachedCost:
+          type: number
+        audioInputCost:
+          type: number
+        audioOutputCost:
+          type: number
+        imageCost:
+          type: number
+        costUsd:
+          type: number
+        estimatedRequests:
+          type: integer
+      additionalProperties: true
+    Invoice:
+      type: object
+      required:
+        - id
+        - month
+        - currency
+        - status
+        - lines
+        - subtotal
+        - taxRatePercent
+        - taxUsd
+        - total
+      properties:
+        id:
+          type: string
+        month:
+          type: string
+        org:
+          type: string
+        currency:
+          type: string
+        status:
+          type: string
+          enum:
+            - open
+            - closed
+        generatedAt:
+          type: integer
+        closedAt:
+          type: integer
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvoiceLine'
+        subtotal:
+          type: number
+        taxRatePercent:
+          type: number
+        taxUsd:
+          type: number
+        total:
+          type: number
+        push:
+          type: object
+          additionalProperties: true
+        totals:
+          type: object
+          additionalProperties: true
+      additionalProperties: true
+    InvoiceResponse:
+      type: object
+      required:
+        - ok
+        - invoice
+      properties:
+        ok:
+          type: boolean
+        invoice:
+          $ref: '#/components/schemas/Invoice'
+    InvoicesResponse:
+      type: object
+      required:
+        - ok
+        - closed
+        - months
+      properties:
+        ok:
+          type: boolean
+        closed:
+          type: array
+          items:
+            $ref: '#/components/schemas/Invoice'
+        months:
+          type: array
+          items:
+            type: string
+        currency:
+          type: string
+      additionalProperties: true
+    InvoiceCloseRequest:
+      type: object
+      properties:
+        month:
+          type: string
+          pattern: '^[0-9]{4}-[0-9]{2}$'
+        push:
+          type: boolean
+    InvoiceCloseResponse:
+      type: object
+      required:
+        - ok
+        - invoice
+      properties:
+        ok:
+          type: boolean
+        invoice:
+          $ref: '#/components/schemas/Invoice'
+        alreadyClosed:
+          type: boolean
+        message:
+          type: string
+      additionalProperties: true
+    BillingSyncRequest:
+      type: object
+      properties:
+        month:
+          type: string
+          pattern: '^[0-9]{4}-[0-9]{2}$'
+    BillingSyncResponse:
+      type: object
+      required:
+        - ok
+        - pushed
+      properties:
+        ok:
+          type: boolean
+        pushed:
+          type: boolean
+        result:
+          type: object
+          additionalProperties: true
+        invoiceId:
+          type: string
+      additionalProperties: true
+    ReconcileItem:
+      type: object
+      description: External usage line. Field aliases accepted by the server include `requests`/`requestCount`, `promptTokens`/`prompt_tokens`/`inputTokens`, `completionTokens`/`completion_tokens`/`outputTokens`, `cachedTokens`/`cached_tokens` and `costUsd`/`cost_usd`/`cost`.
+      properties:
+        keyId:
+          type: string
+        key_id:
+          type: string
+          description: Alias for `keyId`.
+        keyName:
+          type: string
+        key_name:
+          type: string
+          description: Alias for `keyName`.
+        model:
+          type: string
+        requests:
+          type: number
+        promptTokens:
+          type: number
+        completionTokens:
+          type: number
+        cachedTokens:
+          type: number
+        costUsd:
+          type: number
+      additionalProperties: true
+    ReconcileRequest:
+      type: object
+      required:
+        - items
+      properties:
+        month:
+          type: string
+          pattern: '^[0-9]{4}-[0-9]{2}$'
+          description: Defaults to the current month.
+        provider:
+          type: string
+          description: External bill identifier; defaults to `external`.
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ReconcileItem'
+    ReconcileRow:
+      type: object
+      properties:
+        keyId:
+          type: string
+        keyName:
+          type: string
+        model:
+          type: string
+        localRequests:
+          type: integer
+        actualRequests:
+          type: integer
+        diffRequests:
+          type: integer
+        localTokens:
+          type: integer
+        actualTokens:
+          type: integer
+        diffTokens:
+          type: integer
+        localCachedTokens:
+          type: integer
+        actualCachedTokens:
+          type: integer
+        diffCachedTokens:
+          type: integer
+        localCostUsd:
+          type: number
+        actualCostUsd:
+          type: number
+        diffCostUsd:
+          type: number
+      additionalProperties: true
+    ReconcileTotals:
+      type: object
+      properties:
+        localRequests:
+          type: integer
+        actualRequests:
+          type: integer
+        diffRequests:
+          type: integer
+        localTokens:
+          type: integer
+        actualTokens:
+          type: integer
+        diffTokens:
+          type: integer
+        localCostUsd:
+          type: number
+        actualCostUsd:
+          type: number
+        diffCostUsd:
+          type: number
+      additionalProperties: true
+    ReconcileReport:
+      type: object
+      required:
+        - id
+        - provider
+        - month
+        - rows
+        - totals
+      properties:
+        id:
+          type: string
+        provider:
+          type: string
+        month:
+          type: string
+        org:
+          type: string
+        generatedAt:
+          type: integer
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReconcileRow'
+        totals:
+          $ref: '#/components/schemas/ReconcileTotals'
+      additionalProperties: true
+    ReconcileResponse:
+      type: object
+      required:
+        - ok
+        - report
+      properties:
+        ok:
+          type: boolean
+        report:
+          $ref: '#/components/schemas/ReconcileReport'
+      additionalProperties: true
+    ReconcileListResponse:
+      type: object
+      required:
+        - ok
+        - reports
+      properties:
+        ok:
+          type: boolean
+        reports:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReconcileReport'
+      additionalProperties: true
+    BillingExportTotals:
+      type: object
+      properties:
+        requests:
+          type: integer
+        tokens:
+          type: integer
+        promptTokens:
+          type: integer
+        completionTokens:
+          type: integer
+        costUsd:
+          type: number
+        dailyCostUsd:
+          type: number
+        monthlyCostUsd:
+          type: number
+        errors:
+          type: integer
+      additionalProperties: true
+    BillingExportTeam:
+      type: object
+      properties:
+        name:
+          type: string
+        dailyCostUsd:
+          type: number
+        monthlyCostUsd:
+          type: number
+        dailyBudgetUsd:
+          type: number
+        monthlyBudgetUsd:
+          type: number
+        keys:
+          type: integer
+      additionalProperties: true
+    BillingExportResponse:
+      type: object
+      properties:
+        generatedAt:
+          type: integer
+        totals:
+          $ref: '#/components/schemas/BillingExportTotals'
+        teams:
+          type: array
+          items:
+            $ref: '#/components/schemas/BillingExportTeam'
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/APIKeyRecord'
+      additionalProperties: true
+    ClusterSnapshot:
+      type: object
+      required:
+        - nodeId
+        - updatedAt
+        - config
+      properties:
+        nodeId:
+          type: string
+        updatedAt:
+          type: integer
+        config:
+          type: object
+          additionalProperties: true
+          description: Full control-plane configuration.
+        apiKeys:
+          type: object
+          additionalProperties: true
+          description: Opaque API key store export (may contain hashed/encrypted credentials; peer-to-peer only).
+        authState:
+          type: object
+          additionalProperties: true
+          description: Opaque auth state export (peer-to-peer only).
+      additionalProperties: true
+    ClusterApplyResponse:
+      type: object
+      required:
+        - ok
+        - applied
+        - updatedAt
+      properties:
+        ok:
+          type: boolean
+        applied:
+          type: boolean
+        updatedAt:
+          type: integer
+      additionalProperties: true
+    ClusterRevokeRequest:
+      type: object
+      required:
+        - jti
+      properties:
+        nodeId:
+          type: string
+        jti:
+          type: string
+        expiresAt:
+          type: integer

@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "logging": { "stdout": true, "ringSize": 2000, "level": "info" },
+  "apiKeys": { "requireForInference": false },
+  "upstreams": [
+    {
+      "id": "mock-1",
+      "name": "Mock LLM Node 1",
+      "baseUrl": "http://127.0.0.1:9000",
+      "weight": 1,
+      "monitor": { "vllmMode": "direct", "metricsUrl": "http://127.0.0.1:9000/metrics" }
+    },
+    {
+      "id": "mock-2",
+      "name": "Mock LLM Node 2",
+      "baseUrl": "http://127.0.0.1:9001",
+      "weight": 1,
+      "monitor": { "vllmMode": "direct", "metricsUrl": "http://127.0.0.1:9001/metrics" }
+    }
+  ],
+  "models": [
+    {
+      "name": "demo-chat",
+      "upstreams": ["mock-1", "mock-2"],
+      "aliases": ["demo"],
+      "inputPricePer1M": 0.5,
+      "outputPricePer1M": 1.5,
+      "note": "Demo chat model routed to two mock upstreams"
+    },
+    { "name": "demo-small", "upstreams": ["mock-2"], "inputPricePer1M": 0.1, "outputPricePer1M": 0.2 },
+    { "name": "demo-embed", "upstreams": ["mock-1"], "inputPricePer1M": 0.02 }
+  ],
+  "organizations": [
+    { "name": "demo-org", "dailyBudgetUsd": 50, "monthlyBudgetUsd": 1000, "rateLimit": { "rpm": 600, "tpm": 200000 } }
+  ],
+  "teams": [
+    { "name": "demo-team", "org": "demo-org", "dailyBudgetUsd": 20, "monthlyBudgetUsd": 500 }
+  ],
+  "cache": { "enabled": true, "ttlMs": 30000, "maxEntries": 500 },
+  "modelDiscovery": { "enabled": true, "intervalMs": 15000, "timeoutMs": 2000 }
+}

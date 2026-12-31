@@ -1,0 +1,6 @@
+Airu
+Copyright 2026 Airu contributors
+
+This product is licensed under the Apache License, Version 2.0.
+It is a clean, generic open-source edition focused on self-hosted vLLM /
+OpenAI-compatible inference scheduling and backpressure.

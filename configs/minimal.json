@@ -1,0 +1,27 @@
+{
+  "logging": {
+    "ringSize": 3000,
+    "stdout": true,
+    "format": "text",
+    "level": "info",
+    "accessLog": true
+  },
+  "models": [
+    {
+      "name": "chat-model",
+      "upstreams": [
+        "llm-01"
+      ]
+    }
+  ],
+  "upstreams": [
+    {
+      "baseUrl": "http://127.0.0.1:8000",
+      "id": "llm-01",
+      "monitor": {
+        "vllmMode": "off"
+      },
+      "name": "LLM Node 01"
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+# binaries & build output
+/airu
+/airu.exe
+/dist/
+/build/
+*.test
+*.out
+
+# runtime data / secrets (never commit)
+/data/
+*.env
+config.json
+!deploy/demo/config.json
+auth-state.json
+api-keys.json
+quota-state.json
+audit.jsonl*
+cluster-meta.json
+supervisor.json
+INITIAL_CREDENTIALS.txt
+/configs/*.local.json
+
+# editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# generated docs site / local demo data
+/site/
+/_site/
+/.demo/
