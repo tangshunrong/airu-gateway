@@ -50,7 +50,7 @@ func TestBrowserEnglishDashboardLogsI18nGo(t *testing.T) {
 			map[string]any{"id": "u1", "name": "Ascend-910B-01", "baseUrl": up.URL, "monitor": map[string]any{"npuEnabled": true, "npuSourceId": "ds1", "npuTarget": "10.0.0.1:9100", "vllmMode": "direct"}},
 			map[string]any{"id": "u2", "name": "Ascend-910B-02", "baseUrl": up.URL, "enabled": false, "monitor": map[string]any{"npuEnabled": true, "npuSourceId": "ds1", "npuTarget": "10.0.0.2:9100", "vllmMode": "direct"}},
 		},
-		"models":      []any{map[string]any{"name": "deepseek-v3", "upstreams": []any{"u1", "u2"}, "note": "primary"}},
+		"models":      []any{map[string]any{"name": "deepseek-v3", "upstreams": []any{"u1", "u2"}, "note": "primary", "tokenSchedule": map[string]any{"allDayTokens": []any{"key-a"}, "offPeakTokens": []any{"key-b"}}}},
 		"datasources": []any{map[string]any{"id": "ds1", "name": "Prom-A", "url": promSrv.URL, "auth": "none"}},
 	}
 	t.Setenv("AIRU_SUPERVISED", "1")

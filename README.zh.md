@@ -142,6 +142,7 @@ Client ──► Listener(/v1/*) ──► IP block ──► API Key ──► 
 
 - 多模型 ↔ 多上游实例路由：同模型多副本、同实例多模型、模型别名（`aliases` 解析 + 上游模型名改写 `upstreamModel`）；
 - OpenAI 兼容端点：`/v1/chat/completions`、`/v1/completions`、`/v1/embeddings`、`/v1/responses` 及其他 `/v1/*` 通用透传；`/v1/models` 与 `/v1/models/{id}` 本地响应；
+- Anthropic Messages API 兼容：`POST /v1/messages` 与 `/v1/messages/count_tokens` 接受 Claude SDK / Claude Code 请求（`x-api-key` 或 Bearer），把 system、文本/图片/`tool_use`/`tool_result` 内容块、tools/tool_choice、stop_sequences 及流式 SSE 事件转换为 OpenAI 兼容 `/v1/chat/completions` 上游请求/响应，并返回 Anthropic 格式响应与错误；带 `anthropic-version` 访问 `GET /v1/models` 时也返回 Anthropic 格式；
 - 按模型配置监听端口（`listeners`），主端口可只保留管理面；
 - SSE 逐块透传、首字延迟（TTFT）统计、客户端断开立即取消上游；
 - 会话亲和（请求头 / 请求体字段 / 内容指纹，LRU + TTL），过载/冷却自动回退改绑；

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"time"
 
 	"github.com/tangshunrong/airu-gateway/internal/config"
@@ -69,6 +70,10 @@ func (g *Gateway) timeScheduleBusy(cfg *config.Config) bool {
 type keyModelFilter struct {
 	Restricted bool
 	Allowed    []string
+	HasKey     bool
+	KeyID      string
+	KeyName    string
+	Busy       bool
 }
 
 func uniqueModelNames(lists ...[]string) []string {
@@ -88,14 +93,18 @@ func uniqueModelNames(lists ...[]string) []string {
 }
 
 func newKeyModelFilter(rec APIKeyRecord, busy bool) keyModelFilter {
+	f := keyModelFilter{HasKey: true, KeyID: rec.ID, KeyName: rec.Name, Busy: busy}
 	if len(rec.Models) == 0 && len(rec.OffPeakModels) == 0 {
-		return keyModelFilter{}
+		return f
 	}
+	f.Restricted = true
 	if busy {
 		// All-day models remain visible; off-peak-only models are hidden.
-		return keyModelFilter{Restricted: true, Allowed: uniqueModelNames(rec.Models)}
+		f.Allowed = uniqueModelNames(rec.Models)
+	} else {
+		f.Allowed = uniqueModelNames(rec.Models, rec.OffPeakModels)
 	}
-	return keyModelFilter{Restricted: true, Allowed: uniqueModelNames(rec.Models, rec.OffPeakModels)}
+	return f
 }
 
 func (f keyModelFilter) allowsNames(names ...string) bool {
@@ -110,14 +119,51 @@ func (f keyModelFilter) allowsNames(names ...string) bool {
 	return false
 }
 
-func (f keyModelFilter) allowsRoute(name string, aliases []string) bool {
-	if !f.Restricted {
-		return true
+// allowsModel combines the key-side model allowlist with the model-side token schedule.
+func (f keyModelFilter) allowsModel(route *config.ModelRoute) bool {
+	if route == nil {
+		return false
 	}
-	names := make([]string, 0, 1+len(aliases))
-	names = append(names, name)
-	names = append(names, aliases...)
-	return f.allowsNames(names...)
+	names := make([]string, 0, 1+len(route.Aliases))
+	names = append(names, route.Name)
+	names = append(names, route.Aliases...)
+	if !f.allowsNames(names...) {
+		return false
+	}
+	allowed, _ := modelTokenAccess(route, f.KeyID, f.KeyName, f.HasKey, f.Busy)
+	return allowed
+}
+
+// modelTokenAccess evaluates a model's tokenSchedule against the caller's API key ID/name
+// and current busy state. Entries may match either API Key ID or API Key name.
+// Empty allDayTokens and offPeakTokens means unrestricted.
+func modelTokenAccess(route *config.ModelRoute, keyID, keyName string, hasKey, busy bool) (allowed bool, offPeakOnly bool) {
+	if route == nil {
+		return true, false
+	}
+	ts := route.TokenSchedule
+	if len(ts.AllDayTokens) == 0 && len(ts.OffPeakTokens) == 0 {
+		return true, false
+	}
+	match := func(list []string) bool {
+		if !hasKey {
+			return false
+		}
+		for _, raw := range list {
+			tok := strings.TrimSpace(raw)
+			if tok != "" && (tok == keyID || tok == keyName) {
+				return true
+			}
+		}
+		return false
+	}
+	if match(ts.AllDayTokens) {
+		return true, false
+	}
+	if match(ts.OffPeakTokens) {
+		return !busy, true
+	}
+	return false, false
 }
 
 // apiKeyRouteAccess evaluates a key's model lists against the resolved route and

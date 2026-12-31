@@ -175,6 +175,37 @@ Configure it in **Settings → Traffic & Limits → Time schedule (busy / off-pe
 - **Windows**: add one or more weekly recurring windows, choose weekdays (`Mon`–`Sun`) and start/end times. A window whose end is earlier than its start crosses midnight and also covers the next day until the end time (for example Fri 22:00–06:00 covers Sat 00:00–06:00). Start and end cannot be equal. At least one window is required when enabled.
 - Save with **Save & apply hot**; the header pill shows the current server-evaluated state (busy/off-peak/disabled). The same status is returned as `timeSchedule` by `GET /api/overview` and `GET /api/keys`.
 
+### Per-model token time access (`tokenSchedule`)
+
+In addition to the per-key model lists above, each model route can restrict which **gateway API keys (tokens)** may call it, and which may call it only during off-peak hours. Edit **Models → Edit → Advanced → all-day tokens / off-peak-only tokens**:
+
+- **All-day tokens** (`tokenSchedule.allDayTokens`): tokens allowed to call this model at any time.
+- **Off-peak-only tokens** (`tokenSchedule.offPeakTokens`): tokens allowed to call this model only while the global time schedule reports **off-peak**; busy requests return 403 `model_offpeak_only`.
+- Entries match a gateway-issued API Key by **Key ID** or **Key name** (not the secret; never store plaintext API keys here).
+- If both lists are empty, the model is unrestricted (default). If either list is non-empty, only listed tokens may call the model: unlisted tokens and anonymous requests receive 403 `model_not_allowed`; `/v1/models` and `/v1/models/{id}` apply the same visibility filter.
+- A token cannot appear in both lists (max 1000 entries per list, 128 characters each). Per-key `models`/`offPeakModels` rules still apply as well — both sides must allow the request. The same `tokenSchedule` applies to OpenAI-compatible endpoints and `/v1/messages`.
+- Changes are saved with the model and applied hot.
+
+### Anthropic Messages API (Claude SDK / Claude Code)
+
+Airu can expose Anthropic-compatible **`POST /v1/messages`** while keeping vLLM/OpenAI-compatible upstreams unchanged. The gateway translates Anthropic requests to OpenAI `/v1/chat/completions` and translates JSON or streaming SSE responses back (including `tool_use` / `tool_result`, `system` blocks, images, `stop_sequences`, and tool streaming via `input_json_delta`). `POST /v1/messages/count_tokens` returns a local estimated `input_tokens` without calling an upstream; Anthropic SDK model listing works via `GET /v1/models` with an `anthropic-version` header.
+
+- Authentication accepts either `x-api-key: <gateway key>` or `Authorization: Bearer <gateway key>`. Routing, listener ports, model aliases, scheduling, retries/fallback, dynamic pool, `tokenSchedule`, rate limits, caching, logging and billing all apply exactly as for `/v1/chat/completions`.
+- Point Claude Code / Anthropic clients at the gateway URL (use a model listener port if the main port is admin-only) and use a configured model route name or alias as the model:
+  ```bash
+  export ANTHROPIC_BASE_URL=http://127.0.0.1:8080
+  export ANTHROPIC_AUTH_TOKEN=airu_your_gateway_key
+  ```
+- Manual request example:
+  ```bash
+  curl http://127.0.0.1:8080/v1/messages \
+    -H "x-api-key: airu_your_gateway_key" \
+    -H "anthropic-version: 2023-06-01" \
+    -H "content-type: application/json" \
+    -d '{"model":"deepseek-v3","max_tokens":256,"messages":[{"role":"user","content":"hello"}]}'
+  ```
+- Errors are returned in Anthropic format (`{"type":"error","error":{"type":"...","message":"..."}}`). Streaming responses use standard Anthropic events (`message_start`, `content_block_start`, `content_block_delta`, `content_block_stop`, `message_delta`, `message_stop`). For streaming requests Airu adds OpenAI `stream_options.include_usage=true` so upstream token usage can populate `usage`; if an upstream rejects that field, remove it with the model’s `removeParams` list.
+
 ## 9. Users, invitations and identity
 
 The **Users** page (requires `users:manage`) manages local accounts:

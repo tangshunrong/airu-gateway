@@ -40,6 +40,8 @@ func TestOpenAPIDocCoverage(t *testing.T) {
 		"/v1/models":                        {"get"},
 		"/v1/models/{id}":                   {"get"},
 		"/v1/chat/completions":              {"post"},
+		"/v1/messages":                      {"post"},
+		"/v1/messages/count_tokens":         {"post"},
 		"/v1/completions":                   {"post"},
 		"/v1/embeddings":                    {"post"},
 		"/v1/responses":                     {"post"},

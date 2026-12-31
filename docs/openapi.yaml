@@ -425,6 +425,93 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OpenAIError'
+  /v1/messages:
+    post:
+      tags:
+        - Inference
+      summary: Anthropic Messages API compatibility (translated to OpenAI chat completions upstream)
+      description: |
+        Accepts Anthropic Messages API requests (Claude SDK / Claude Code) and translates them into OpenAI-compatible
+        `/v1/chat/completions` requests for the selected model route. Supports system prompts (string or text blocks),
+        text/image/tool_use/tool_result content blocks, tools/tool_choice, stop_sequences, streaming SSE events
+        (`message_start`, `content_block_start`, `content_block_delta`, `content_block_stop`, `message_delta`, `message_stop`)
+        and Anthropic-shaped errors. Authentication accepts `x-api-key` or `Authorization: Bearer`; all routing,
+        scheduling, rate limits, model tokenSchedule, fallback, caching, logging and billing features apply identically.
+      security:
+        - gatewayKey: []
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnthropicMessagesRequest'
+      responses:
+        '200':
+          description: 'Anthropic message JSON (type=message) or an SSE event stream when stream is true.'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+            text/event-stream:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/AnthropicError'
+        '401':
+          $ref: '#/components/responses/AnthropicError'
+        '403':
+          $ref: '#/components/responses/AnthropicError'
+        '404':
+          $ref: '#/components/responses/AnthropicError'
+        '413':
+          $ref: '#/components/responses/AnthropicError'
+        '429':
+          $ref: '#/components/responses/AnthropicError'
+        '500':
+          $ref: '#/components/responses/AnthropicError'
+        '502':
+          $ref: '#/components/responses/AnthropicError'
+        '503':
+          $ref: '#/components/responses/AnthropicError'
+        '504':
+          $ref: '#/components/responses/AnthropicError'
+  /v1/messages/count_tokens:
+    post:
+      tags:
+        - Inference
+      summary: Anthropic token counting (local estimate, no upstream call)
+      description: Accepts the same Anthropic Messages request body and returns an estimated `input_tokens` count without calling an upstream.
+      security:
+        - gatewayKey: []
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnthropicMessagesRequest'
+      responses:
+        '200':
+          description: Estimated input token count.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  input_tokens:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/AnthropicError'
+        '401':
+          $ref: '#/components/responses/AnthropicError'
+        '403':
+          $ref: '#/components/responses/AnthropicError'
+        '404':
+          $ref: '#/components/responses/AnthropicError'
+        '413':
+          $ref: '#/components/responses/AnthropicError'
   /v1/completions:
     post:
       tags:
@@ -2791,6 +2878,12 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/OpenAIError'
+    AnthropicError:
+      description: 'Anthropic-style error (`{"type":"error","error":{"type":"...","message":"..."}}`).'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AnthropicError'
     InferenceUnauthorized:
       description: Missing, invalid, revoked, expired or disallowed credential (`missing_api_key`, `invalid_api_key`, `invalid_jwt`, `model_not_allowed`).
       content:
@@ -3784,6 +3877,77 @@ components:
             additionalProperties: true
         user:
           type: string
+      additionalProperties: true
+    AnthropicMessagesRequest:
+      type: object
+      required:
+        - model
+        - messages
+      description: Anthropic Messages API request body (Claude SDK / Claude Code).
+      properties:
+        model:
+          type: string
+          description: Gateway model route name or alias.
+        max_tokens:
+          type: integer
+        messages:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        system:
+          description: System prompt string or array of text content blocks.
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: object
+                additionalProperties: true
+        tools:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        tool_choice:
+          oneOf:
+            - type: string
+            - type: object
+              additionalProperties: true
+        stream:
+          type: boolean
+          default: false
+        stop_sequences:
+          type: array
+          items:
+            type: string
+        temperature:
+          type: number
+        top_p:
+          type: number
+        metadata:
+          type: object
+          additionalProperties: true
+      additionalProperties: true
+    AnthropicError:
+      type: object
+      required:
+        - type
+        - error
+      properties:
+        type:
+          type: string
+          const: error
+        error:
+          type: object
+          required:
+            - type
+            - message
+          properties:
+            type:
+              type: string
+            message:
+              type: string
+          additionalProperties: true
       additionalProperties: true
     CompletionRequest:
       type: object

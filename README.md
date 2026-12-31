@@ -142,6 +142,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for more detail on the data pla
 
 - Multi-model ↔ multi-upstream-instance routing: multiple replicas of the same model, multiple models on the same instance, model aliases (`aliases` resolution + upstream model name rewriting via `upstreamModel`);
 - OpenAI-compatible endpoints: `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/responses` and generic pass-through for other `/v1/*` endpoints; local responses for `/v1/models` and `/v1/models/{id}`;
+- Anthropic Messages API compatibility: `POST /v1/messages` and `/v1/messages/count_tokens` accept Claude SDK / Claude Code requests (`x-api-key` or Bearer), translate system blocks, text/image/tool_use/tool_result content, tools/tool_choice, stop sequences and streaming SSE events to/from OpenAI-compatible `/v1/chat/completions` upstreams, and return Anthropic-shaped responses/errors; `GET /v1/models` also returns Anthropic format when `anthropic-version` is sent;
 - Per-model listener ports (`listeners`); the main port can be reserved for the admin plane only;
 - Chunk-by-chunk SSE pass-through, time-to-first-token (TTFT) statistics, immediate upstream cancellation on client disconnect;
 - Session affinity (request header / request body field / content fingerprint, LRU + TTL), with automatic fallback and rebinding on overload/cool-down;

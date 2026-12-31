@@ -175,6 +175,37 @@
 - **时段列表**：可添加多个每周循环时段，勾选周一至周日并设置开始/结束时间。结束时间早于开始时间表示跨午夜，并覆盖次日 00:00 至结束时间（例如周五 22:00–06:00 同时覆盖周六 00:00–06:00）。开始与结束不能相同；启用时至少需要一个时段。
 - 点击「保存并热生效」后立即生效；卡片标题旁会显示服务端当前判断的忙时/闲时/未启用状态，`GET /api/overview` 与 `GET /api/keys` 也通过 `timeSchedule` 返回同样的状态。
 
+### 模型级 Token 时段访问（`tokenSchedule`）
+
+除了上面的按 API Key 模型白名单，每个模型路由还可以配置哪些 **网关 API Key（Token）** 可以访问它、哪些只能在闲时访问。在「模型路由 → 编辑 → 高级 → 全时段/仅闲时可用 Token」中填写：
+
+- **全时段可用 Token（`tokenSchedule.allDayTokens`）**：任何时间都可调用本模型。
+- **仅闲时可用 Token（`tokenSchedule.offPeakTokens`）**：仅在全局忙闲时判定为**闲时**时可调用本模型；忙时返回 403 `model_offpeak_only`。
+- 条目按网关签发的 API Key 的 **Key ID** 或 **Key 名称** 匹配（不是填明文密钥，请勿在此保存明文 Key）。也支持 JWT 用户的名称（`jwt:用户名` 或用户名）。
+- 两个列表都为空 = 不限制（默认）。任一列表非空后，只有列出的 Token 可访问本模型：未列出的 Token 与匿名请求返回 403 `model_not_allowed`；`/v1/models` 与 `/v1/models/{id}` 同步按同一规则过滤可见性。
+- 同一 Token 不能同时出现在两个列表中（每个列表最多 1000 项，每项最长 128 字符）。按 Key 的 `models`/`offPeakModels` 规则仍然同时生效，两边都允许才能访问。`tokenSchedule` 同样作用于 OpenAI 兼容端点与 `/v1/messages`。
+- 随模型配置保存并热生效。
+
+### Anthropic Messages API 兼容（Claude SDK / Claude Code）
+
+Airu 可以把 vLLM / OpenAI 兼容上游直接以 Anthropic 兼容接口 **`POST /v1/messages`** 提供给 Claude 客户端：网关将 Anthropic 请求转换为 OpenAI `/v1/chat/completions`，再把 JSON 或流式 SSE 响应转换回 Anthropic 格式（支持 `system`、文本/图片内容块、`tool_use`/`tool_result`、`stop_sequences` 与 `input_json_delta` 工具流式输出）。`POST /v1/messages/count_tokens` 返回本地估算的 `input_tokens`（不调用上游）；带 `anthropic-version` 请求头访问 `GET /v1/models` 时返回 Anthropic 模型列表格式。
+
+- 认证支持 `x-api-key: <网关 Key>` 或 `Authorization: Bearer <网关 Key>`。选路、监听端口、模型别名、调度、重试/降级、动态连接池、`tokenSchedule`、限流、缓存、日志与计费规则与 `/v1/chat/completions` 完全一致。
+- Claude Code / Anthropic 客户端把 Base URL 指向网关地址即可（主端口若仅管理用，请使用模型监听端口），模型名填写已配置的模型路由名称或别名：
+  ```bash
+  export ANTHROPIC_BASE_URL=http://127.0.0.1:8080
+  export ANTHROPIC_AUTH_TOKEN=airu_your_gateway_key
+  ```
+- 手动请求示例：
+  ```bash
+  curl http://127.0.0.1:8080/v1/messages \
+    -H "x-api-key: airu_your_gateway_key" \
+    -H "anthropic-version: 2023-06-01" \
+    -H "content-type: application/json" \
+    -d '{"model":"deepseek-v3","max_tokens":256,"messages":[{"role":"user","content":"hello"}]}'
+  ```
+- 错误以 Anthropic 格式返回（`{"type":"error","error":{"type":"...","message":"..."}}`）；流式响应使用标准 Anthropic 事件（`message_start`、`content_block_start`、`content_block_delta`、`content_block_stop`、`message_delta`、`message_stop`）。为避免流式 Token 用量缺失，转发流式请求时会添加 OpenAI `stream_options.include_usage=true`；若上游不支持该字段，可在模型路由的 `removeParams` 中加入 `stream_options` 移除。
+
 ## 9. 用户、邀请与身份体系
 
 「用户管理」页面（需要 `users:manage`）管理本地账号：

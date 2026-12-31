@@ -309,6 +309,7 @@ Airu 使用单个 JSON 配置文件（默认 `<dataDir>/config.json`）。除 `c
 | `costRouting` | 关闭 | 语义/复杂度成本路由：`{enabled, simpleMaxPromptTokens(默认512), complexKeywords:[...], simpleUpstreams:[...], complexUpstreams:[...]}`；请求估算 prompt tokens 超过阈值、含图片/工具调用或提示词命中复杂关键词时优先 `complexUpstreams`，否则优先 `simpleUpstreams`；未配置子集的场景仍走全部候选 |
 | `canary` | 关闭 | 百分比金丝雀分流：`{enabled, percent(0-100), upstreams:[实例ID], stickyBy, header}`；`stickyBy` 默认 `user`（按用户/租户粘性，同一主体始终进入同一分支），可选 `request`（按 traceId 随机，每请求重新分桶）、`api_key`、`team`、`org`、`client_ip`、`header`（需配置 `header` 名）；落入 `percent` 比例的请求只走 canary 子集，其余只走非 canary 子集（子集为空时回退全部候选） |
 | `weightedRouting` | 关闭 | 严格加权流量分配：`{enabled, weights:{实例ID: 正整数 1-1000000}}`；启用时必须为 `upstreams` 中的每个实例配置权重，请求按平滑加权轮询分配，每个完整权重周期内严格符合设定比例（如 70/30：每 100 个请求精确 70/30 且交替平滑发送）。选路忽略负载分、会话亲和与前缀缓存；仍先应用 `routeRules` / `canary` / `costRouting` 的候选子集。冷却中的实例会暂时跳过并在可用实例间按剩余权重重新归一化；请求失败仍会重试其他候选/降级模型；加权路由下不启用对冲。可在模型弹窗或 JSON 中配置，保存后热生效 |
+| `tokenSchedule` | 关闭 | 模型级 Token 时段访问控制：`{allDayTokens:[API Key ID 或名称...], offPeakTokens:[...]}`。条目按网关签发的 API Key 的 Key ID 或名称匹配。任一列表非空时，仅列出的 Token 可访问该模型：全时段 Token 任意时间可调用；仅闲时 Token 只在全局 `timeSchedule` 判定为闲时可调用（忙时返回 403 `model_offpeak_only`）；未列出的 Token 与匿名请求返回 403 `model_not_allowed`。同一 Token 不能同时出现在两个列表（每个列表最多 1000 项，每项最长 128 字符）。两个列表都为空 = 不限制。适用于 `/v1/chat/completions`、`/v1/messages` 及 `/v1/models` 可见性；与 API Key 自身的 `models`/`offPeakModels` 同时生效（均需允许）。可在模型弹窗或 JSON 中配置，保存后热生效 |
 | `cachedInputPricePer1M` | 同 input 单价 | 缓存命中输入 Token 单价（USD/1M）；省略 = 与 `inputPricePer1M` 相同；`0` = 缓存命中免费 |
 | `audioInputPricePer1M` / `audioOutputPricePer1M` | 0 | 音频输入/输出 Token 单价（USD/1M，0=回退到普通输入/输出单价） |
 | `imagePrice` | 0 | 每张图片固定单价（USD/张，按请求中的 image 内容块数量计费） |
@@ -445,6 +446,8 @@ Airu 使用单个 JSON 配置文件（默认 `<dataDir>/config.json`）。除 `c
 | `windows[].start` / `end` | — | 本地时间 `HH:MM`（00:00–23:59）；开始与结束相同会被拒绝。若 `end` 早于 `start` 表示跨午夜，并覆盖次日的 00:00–`end`（例如周五 22:00–06:00 同时覆盖周六 00:00–06:00）。 |
 
 保存配置后忙闲时立即热生效。当前求值状态（`busy`、`state`、`now`）通过 `GET /api/overview` 与 `GET /api/keys` 的 `timeSchedule` 字段返回，并在推理请求与 `/v1/models` 过滤中执行。
+
+同一忙闲时状态也用于模型级 `tokenSchedule`（见上方 `models[].tokenSchedule`）：忙时 `offPeakTokens` 中的 Token 请求返回 403 `model_offpeak_only`。
 
 ### 每 Key 模型白名单 / 仅闲时模型 / 配额覆盖 / 上游凭据
 

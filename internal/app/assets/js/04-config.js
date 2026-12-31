@@ -61,6 +61,7 @@ function modelsPageHtml() {
         ${m.upstreamModel ? `<div class="cell-sub">上游模型名：<span class="mono">${esc(m.upstreamModel)}</span></div>` : ''}
         ${(m.upstreamModels && Object.keys(m.upstreamModels).length) ? `<div class="cell-sub">按实例模型名：<span class="mono">${esc(Object.entries(m.upstreamModels).map(([k, v]) => `${k} → ${v}`).join(', '))}</span></div>` : ''}
         ${(m.weightedRouting && m.weightedRouting.enabled) ? `<div class="cell-sub">加权分配：<span class="mono">${esc((m.upstreams || []).map((id) => `${upName(id)} ${Number((m.weightedRouting.weights || {})[id]) || 0}`).join(' · '))}</span></div>` : ''}
+        ${(m.tokenSchedule && (((m.tokenSchedule.allDayTokens || []).length) || ((m.tokenSchedule.offPeakTokens || []).length))) ? `<div class="cell-sub">${esc(uiT('全时段 Token'))}${state.lang === 'zh' ? '：' : ': '}<span class="mono">${esc((m.tokenSchedule.allDayTokens || []).join(', ') || '—')}</span> · ${esc(uiT('仅闲时 Token'))}${state.lang === 'zh' ? '：' : ': '}<span class="mono">${esc((m.tokenSchedule.offPeakTokens || []).join(', ') || '—')}</span></div>` : ''}
         <div class="cell-sub">排队上限：${m.maxQueue != null ? `<span class="mono">${esc(String(m.maxQueue))}</span>（每实例${Number(m.maxQueue) === 0 ? '，不排队' : ''}）` : '<span class="faint">沿用全局</span>'}</div>
         ${m.note ? `<div class="cell-sub">${esc(m.note)}</div>` : ''}
       </td>
@@ -93,7 +94,9 @@ function modelsPageHtml() {
     <div class="page-head">
       <div>
         <h1 class="page-title">模型路由</h1>
-        <p class="page-desc">客户端调用 <code class="inline-code">/v1/chat/completions</code> 时按请求体中的 <code class="inline-code">model</code> 字段匹配这里配置的模型，再在候选服务实例之间做智能分流。</p>
+        <p class="page-desc">${state.lang === 'zh'
+        ? `客户端调用 <code class="inline-code">/v1/chat/completions</code> 时按请求体中的 <code class="inline-code">model</code> 字段匹配这里配置的模型，再在候选服务实例之间做智能分流。也支持 Anthropic 兼容的 <code class="inline-code">/v1/messages</code>（自动转换为 OpenAI 格式发往所选实例，供 Claude SDK / Claude Code 使用）。`
+        : `Requests to <code class="inline-code">/v1/chat/completions</code> are matched against the configured model by the request body <code class="inline-code">model</code> field and balanced across candidate upstreams. Anthropic-compatible <code class="inline-code">/v1/messages</code> is also supported (translated to OpenAI format for the selected upstream, for Claude SDK / Claude Code).`}</p>
       </div>
       ${canEdit() ? `<div class="page-actions">
         ${(state.config.modelDiscovery || {}).enabled ? `<button type="button" class="btn" data-action="models-discover">${icon('i-refresh', 'sm')}立即探知模型</button>` : ''}
@@ -288,6 +291,16 @@ function openModelModal(originalName) {
               <input class="input mono" id="md-cacheTtl" type="number" min="0" max="86400000" step="100" value="${model.cacheTtlMs ? esc(String(model.cacheTtlMs)) : ''}" placeholder="0 / 留空 = 沿用全局 cache.ttlMs">
               <p class="hint">开启响应缓存时覆盖该模型的缓存过期时间（100-86400000 ms）。</p>
             </div>
+            <div class="field">
+              <label for="md-tokenAllDay">全时段可用 Token（可选，API Key ID 或名称）</label>
+              <input class="input mono" id="md-tokenAllDay" value="${esc(((model.tokenSchedule && model.tokenSchedule.allDayTokens) || []).join(', '))}" placeholder="逗号分隔，如 key-id 或 生产调度" autocomplete="off">
+              <p class="hint">Token 指网关签发的 API Key，可用 Key ID 或名称匹配。填写任一 Token 列表后启用模型级时段限制：仅列出的 Token 可访问本模型；两个列表都留空 = 所有 Token 全时段可用。</p>
+            </div>
+            <div class="field">
+              <label for="md-tokenOffPeak">仅闲时可用 Token（可选，API Key ID 或名称）</label>
+              <input class="input mono" id="md-tokenOffPeak" value="${esc(((model.tokenSchedule && model.tokenSchedule.offPeakTokens) || []).join(', '))}" placeholder="逗号分隔，如 batch-key" autocomplete="off">
+              <p class="hint">仅在全局「忙闲时」判定为闲时可调用，忙时返回 403 model_offpeak_only；同一 Token 不能同时出现在两个列表。未列入任一列表的 Token（含匿名请求）无法访问该模型。</p>
+            </div>
             <div class="field span-all">
               <label class="check"><input type="checkbox" id="md-costEnabled" ${model.costRouting && model.costRouting.enabled ? 'checked' : ''}><span>启用语义/复杂度成本路由 costRouting</span></label>
               <div class="form-grid" style="margin-top:8px">
@@ -473,6 +486,15 @@ function openModelModal(originalName) {
         const canaryUps = Array.from(form.querySelectorAll('input[name="canaryUpstreams"]:checked')).map((el) => el.value);
         if (!canaryUps.length) throw new Error('启用金丝雀时必须至少勾选一个金丝雀上游');
         obj.canary = { enabled: true, percent: pct, upstreams: canaryUps, stickyBy, header };
+      }
+      const tokenAllDayRaw = form.querySelector('#md-tokenAllDay').value.trim();
+      const tokenOffPeakRaw = form.querySelector('#md-tokenOffPeak').value.trim();
+      const tokenAllDay = tokenAllDayRaw ? Array.from(new Set(tokenAllDayRaw.split(/[,，\n]/).map((x) => x.trim()).filter(Boolean))) : [];
+      const tokenOffPeak = tokenOffPeakRaw ? Array.from(new Set(tokenOffPeakRaw.split(/[,，\n]/).map((x) => x.trim()).filter(Boolean))) : [];
+      const tokenOverlap = tokenAllDay.find((t) => tokenOffPeak.includes(t));
+      if (tokenOverlap) throw new Error(`Token「${tokenOverlap}」不能同时出现在全时段与闲时 Token 列表中`);
+      if (tokenAllDay.length || tokenOffPeak.length) {
+        obj.tokenSchedule = { allDayTokens: tokenAllDay, offPeakTokens: tokenOffPeak };
       }
       if (form.querySelector('#md-weightedEnabled').checked) {
         const weights = {};

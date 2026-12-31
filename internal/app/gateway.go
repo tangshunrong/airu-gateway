@@ -815,6 +815,11 @@ func (g *Gateway) makeHandler(ctxFn func() listenerCtx) http.Handler {
 			ctxFn = func() listenerCtx { return targetCtx }
 		}
 		if pathname == "/v1" || strings.HasPrefix(pathname, "/v1/") {
+			if isAnthropicMessagesPath(pathname) {
+				aw := newAnthropicResponseWriter(w, pathname == "/v1/messages")
+				w = aw
+				defer aw.finish()
+			}
 			if cfg := g.Config(); cfg != nil && g.APIKeys != nil {
 				token := extractAPIKey(r.Header)
 				requireKey := cfg.APIKeys.RequireForInference
@@ -873,6 +878,9 @@ func (g *Gateway) makeHandler(ctxFn func() listenerCtx) http.Handler {
 			}
 			if (method == http.MethodGet || method == http.MethodHead) && pathname == "/v1/models" {
 				resp := buildModelsResponse(g, allowed, modelsOrg, modelsAllowed)
+				if wantsAnthropicFormat(r) {
+					resp = anthropicModelsResponse(resp)
+				}
 				body, _ := json.Marshal(resp)
 				w.Header().Set("Content-Type", "application/json; charset=utf-8")
 				w.Header().Set("Content-Length", strconv.Itoa(len(body)))
@@ -886,9 +894,26 @@ func (g *Gateway) makeHandler(ctxFn func() listenerCtx) http.Handler {
 			if (method == http.MethodGet || method == http.MethodHead) && strings.HasPrefix(pathname, "/v1/models/") {
 				id := strings.TrimPrefix(pathname, "/v1/models/")
 				if id != "" && !strings.Contains(id, "/") {
+					if wantsAnthropicFormat(r) {
+						resp := buildModelsResponse(g, allowed, modelsOrg, modelsAllowed)
+						serveAnthropicSingleModel(w, id, resp, method == http.MethodHead)
+						return
+					}
 					g.serveSingleModel(w, id, allowed, method == http.MethodHead, modelsOrg, modelsAllowed)
 					return
 				}
+			}
+			if isAnthropicMessagesPath(pathname) {
+				if method != http.MethodPost {
+					sendOpenAIError(w, http.StatusMethodNotAllowed, "Method Not Allowed", "invalid_request_error", "method_not_allowed")
+					return
+				}
+				if pathname == "/v1/messages" {
+					g.handleAnthropicMessages(w, r, ctx)
+				} else {
+					g.handleAnthropicCountTokens(w, r, ctx)
+				}
+				return
 			}
 			rawPath := r.URL.EscapedPath()
 			if rawPath == "" {
@@ -1511,7 +1536,7 @@ func (g *Gateway) serveSingleModel(w http.ResponseWriter, id string, allowed []s
 			sendOpenAIError(w, 404, fmt.Sprintf("模型「%s」不存在或未启用", id), "invalid_request_error", "model_not_found")
 			return
 		}
-		if !keyFilter.allowsRoute(route.Name, route.Aliases) {
+		if !keyFilter.allowsModel(route) {
 			sendOpenAIError(w, 404, fmt.Sprintf("模型「%s」不存在或未启用", id), "invalid_request_error", "model_not_found")
 			return
 		}

@@ -7,6 +7,7 @@
 | 方法 & 路径 | 说明 |
 |---|---|
 | `POST /v1/chat/completions`、`/v1/completions`、`/v1/embeddings`、`/v1/responses` 及其他 `/v1/*` | 按请求体 `model`（支持模型别名；启用 `modelDiscovery.autoRoute` 时可路由到探知但未声明的模型）路由到候选上游；透传请求与 SSE（`/v1/embeddings`、`/v1/responses` 等 OpenAI 兼容端点同样原样透传）；返回 `X-Gateway-Upstream-Id`、`X-Gateway-Model`、`X-Gateway-Trace-Id`、`X-Gateway-Attempt`、`X-Gateway-Cache`、`X-Gateway-Hedge`（对冲获胜时为 `true`）等排障响应头 |
+| `POST /v1/messages`、`/v1/messages/count_tokens` | Anthropic Messages API 兼容（供 Claude SDK / Claude Code 使用）：把 Anthropic 请求（system、文本/图片/tool_use/tool_result 内容块、tools/tool_choice、stop_sequences、流式）转换为所选模型路由的上游 OpenAI `/v1/chat/completions`，并把 JSON/SSE 响应与错误转换回 Anthropic 格式；`count_tokens` 本地估算输入 Token（不调用上游）；支持 `x-api-key` 或 `Authorization: Bearer`，并沿用相同的选路、调度、`tokenSchedule`、限流、日志与计费规则 |
 | `GET /v1/models` | 返回已启用模型及别名列表；按当前监听端口、调用身份所属组织（组织专属模型仅对同组织可见）及 API Key 模型权限过滤（忙时隐藏仅闲时可用模型）；启用 `modelDiscovery` 且 `exposeUnconfigured=true` 时合并上游 `/v1/models` 探知到的模型（`owned_by: "airu-discovered"`），不额外访问上游 |
 | `GET /v1/models/{id}` | 返回单个模型信息（`id` 可为模型名/别名/发现模型，别名附带 `root` 字段指向规范模型名）；不存在、未在当前端口开放或不属于调用者组织返回 404；属于被忙时隐藏的仅闲时模型时同样返回 404 |
 | `GET /healthz` | 健康检查（JSON，异常时 503） |

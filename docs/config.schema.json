@@ -1801,6 +1801,30 @@
             }
           }
         },
+        "tokenSchedule": {
+          "type": "object",
+          "description": "Model-level token time access: which gateway API keys (matched by API Key ID or name) may call this model all day vs only during off-peak hours. Both lists empty means unrestricted. While busy, off-peak-only tokens receive 403 model_offpeak_only; unlisted tokens/anonymous receive 403 model_not_allowed.",
+          "properties": {
+            "allDayTokens": {
+              "type": "array",
+              "description": "API Key IDs or names allowed to call this model at any time.",
+              "maxItems": 1000,
+              "items": {
+                "type": "string",
+                "maxLength": 128
+              }
+            },
+            "offPeakTokens": {
+              "type": "array",
+              "description": "API Key IDs or names allowed to call this model only during off-peak hours.",
+              "maxItems": 1000,
+              "items": {
+                "type": "string",
+                "maxLength": 128
+              }
+            }
+          }
+        },
         "cacheTtlMs": {
           "type": "number",
           "description": "Per-model response cache TTL in milliseconds (0 = inherit cache.ttlMs)"

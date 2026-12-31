@@ -551,8 +551,8 @@ func (g *Gateway) handleProxyRequest(w http.ResponseWriter, r *http.Request, raw
 		sendOpenAIError(w, 404, fmt.Sprintf("模型「%s」已停用", info.Model), "invalid_request_error", "model_disabled")
 		return
 	}
+	busy := g.timeScheduleBusy(cfg)
 	if hasKeyRec {
-		busy := g.timeScheduleBusy(cfg)
 		allowed, offPeakOnly := apiKeyRouteAccess(keyRec, route, info.Model, busy)
 		if !allowed {
 			code := "model_not_allowed"
@@ -572,6 +572,30 @@ func (g *Gateway) handleProxyRequest(w http.ResponseWriter, r *http.Request, raw
 			sendOpenAIError(w, 403, msg, "invalid_request_error", code)
 			return
 		}
+	}
+	// Model-side tokenSchedule: restrict which API keys (tokens) may use this model, and
+	// which may only use it off-peak. Reuses model_not_allowed/model_offpeak_only codes.
+	if tokAllowed, tokOffPeakOnly := modelTokenAccess(route, keyRec.ID, keyRec.Name, hasKeyRec, busy); !tokAllowed {
+		tokenName := keyRec.Name
+		if !hasKeyRec || tokenName == "" {
+			tokenName = "anonymous"
+		}
+		code := "model_not_allowed"
+		msg := fmt.Sprintf("模型「%s」未授权当前 Token 访问，请联系管理员将 Token（API Key ID 或名称）加入该模型的全时段或闲时访问列表", route.Name)
+		logMsg := fmt.Sprintf("[API Key] [%s] Key「%s」不允许访问模型「%s」", traceID, tokenName, route.Name)
+		if tokOffPeakOnly {
+			code = "model_offpeak_only"
+			msg = fmt.Sprintf("当前为忙时，模型「%s」仅允许指定 Token 在闲时访问", route.Name)
+			logMsg = fmt.Sprintf("[忙闲时] [%s] Key「%s」在忙时访问仅闲时模型「%s」被拒绝", traceID, tokenName, route.Name)
+		}
+		if span != nil {
+			span.SetAttribute("http.response.status_code", 403)
+			span.SetAttribute("gateway.error_code", code)
+			span.SetStatus(2, code)
+		}
+		g.Logger.Proxy("warn", logMsg, map[string]any{"ip": clientIP, "keyId": keyRec.ID, "busy": busy})
+		sendOpenAIError(w, 403, msg, "invalid_request_error", code)
+		return
 	}
 	var allowedModels []string
 	if len(portCtx.Models) > 0 {

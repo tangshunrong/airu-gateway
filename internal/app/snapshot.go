@@ -98,7 +98,7 @@ func (g *Gateway) buildSnapshot() map[string]any {
 		}
 		models = append(models, map[string]any{
 			"name": m.Name, "enabled": m.Enabled, "note": m.Note, "upstreamModel": m.UpstreamModel, "upstreamModels": m.UpstreamModels,
-			"canary": m.Canary, "costRouting": m.CostRouting, "weightedRouting": m.WeightedRouting, "org": m.Org, "regions": m.Regions,
+			"canary": m.Canary, "costRouting": m.CostRouting, "weightedRouting": m.WeightedRouting, "tokenSchedule": m.TokenSchedule, "org": m.Org, "regions": m.Regions,
 			"inputPricePer1M": m.InputPricePer1M, "outputPricePer1M": m.OutputPricePer1M,
 			"cachedInputPricePer1M": ptrOrNil(m.CachedInputPricePer1M), "audioInputPricePer1M": m.AudioInputPricePer1M,
 			"audioOutputPricePer1M": m.AudioOutputPricePer1M, "imagePrice": m.ImagePrice,

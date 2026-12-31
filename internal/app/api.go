@@ -58,7 +58,7 @@ func buildModelsResponse(g *Gateway, allowed []string, org string, keyFilter key
 			if m.Org != "" && m.Org != org {
 				continue
 			}
-			if !keyFilter.allowsRoute(m.Name, m.Aliases) {
+			if !keyFilter.allowsModel(&m) {
 				continue
 			}
 			canonicalAllowed := len(allowed) == 0 || contains(allowed, m.Name)

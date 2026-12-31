@@ -119,6 +119,14 @@ type WeightedRoutingConfig struct {
 	Weights map[string]float64 `json:"weights"`
 }
 
+// ModelTokenScheduleConfig restricts which gateway API keys (tokens) may call a model at all,
+// and which may only call it during off-peak hours. Entries match API key IDs or names.
+// Both lists empty means unrestricted (backward compatible).
+type ModelTokenScheduleConfig struct {
+	AllDayTokens  []string `json:"allDayTokens,omitempty"`
+	OffPeakTokens []string `json:"offPeakTokens,omitempty"`
+}
+
 type CollectorConfig struct {
 	DirectIntervalMs   float64 `json:"directIntervalMs"`
 	DirectTimeoutMs    float64 `json:"directTimeoutMs"`
@@ -438,6 +446,8 @@ type ModelRoute struct {
 	CostRouting CostRoutingConfig `json:"costRouting"`
 	// WeightedRouting strictly distributes requests across upstreams by configured integer weights.
 	WeightedRouting WeightedRoutingConfig `json:"weightedRouting"`
+	// TokenSchedule optionally restricts which API keys (tokens) may use this model all-day vs off-peak only.
+	TokenSchedule ModelTokenScheduleConfig `json:"tokenSchedule"`
 	// Org optionally scopes this model route to an organization (tenant isolation).
 	Org string `json:"org,omitempty"`
 	// Regions orders cross-region failover tiers for this route's upstreams.
@@ -1590,6 +1600,63 @@ func normalizeWeightedRouting(raw any, label string, errs *[]string) WeightedRou
 	return out
 }
 
+func normalizeTokenSchedule(raw any, label string, errs *[]string) ModelTokenScheduleConfig {
+	out := ModelTokenScheduleConfig{}
+	if raw == nil {
+		return out
+	}
+	m, ok := isMap(raw)
+	if !ok {
+		*errs = append(*errs, fmt.Sprintf("模型「%s」tokenSchedule 必须是对象", label))
+		return out
+	}
+	readList := func(key string) []string {
+		rawV, exists := m[key]
+		if !exists || rawV == nil {
+			return nil
+		}
+		arr, ok := rawV.([]any)
+		if !ok {
+			*errs = append(*errs, fmt.Sprintf("模型「%s」tokenSchedule.%s 必须是字符串数组（API Key ID 或名称）", label, key))
+			return nil
+		}
+		if len(arr) > 1000 {
+			*errs = append(*errs, fmt.Sprintf("模型「%s」tokenSchedule.%s 最多支持 1000 项", label, key))
+		}
+		outList := make([]string, 0, len(arr))
+		seen := map[string]bool{}
+		for _, item := range arr {
+			tok, ok := item.(string)
+			if !ok {
+				*errs = append(*errs, fmt.Sprintf("模型「%s」tokenSchedule.%s 必须是字符串数组（API Key ID 或名称）", label, key))
+				continue
+			}
+			tok = strings.TrimSpace(tok)
+			if tok == "" {
+				continue
+			}
+			if len([]rune(tok)) > 128 || hasControl(tok) {
+				*errs = append(*errs, fmt.Sprintf("模型「%s」tokenSchedule.%s 中的 Token 无效（最长 128 字符且不能包含控制字符）", label, key))
+				continue
+			}
+			if seen[tok] {
+				continue
+			}
+			seen[tok] = true
+			outList = append(outList, tok)
+		}
+		return outList
+	}
+	out.AllDayTokens = readList("allDayTokens")
+	out.OffPeakTokens = readList("offPeakTokens")
+	for _, tok := range out.AllDayTokens {
+		if contains(out.OffPeakTokens, tok) {
+			*errs = append(*errs, fmt.Sprintf("模型「%s」tokenSchedule 中 Token「%s」不能同时出现在全时段与闲时列表中", label, tok))
+		}
+	}
+	return out
+}
+
 func normalizeModel(raw any, index int, errs *[]string) (ModelRoute, bool) {
 	m, ok := isMap(raw)
 	if !ok {
@@ -1685,6 +1752,7 @@ func normalizeModel(raw any, index int, errs *[]string) (ModelRoute, bool) {
 		weightedLabel = fmt.Sprintf("第 %d 个模型路由", index+1)
 	}
 	weightedRouting := normalizeWeightedRouting(m["weightedRouting"], weightedLabel, errs)
+	tokenSchedule := normalizeTokenSchedule(m["tokenSchedule"], weightedLabel, errs)
 	canary := CanaryConfig{}
 	if cm, ok := isMap(m["canary"]); ok {
 		if v, ok := cm["enabled"].(bool); ok {
@@ -1754,6 +1822,7 @@ func normalizeModel(raw any, index int, errs *[]string) (ModelRoute, bool) {
 		MaxQueue:              maxQueue,
 		Canary:                canary,
 		WeightedRouting:       weightedRouting,
+		TokenSchedule:         tokenSchedule,
 		CacheTtlMs:            numOr(m["cacheTtlMs"], 0),
 		CostRouting:           normalizeCostRouting(m["costRouting"]),
 		Org:                   trimmed(m["org"]),
@@ -2977,6 +3046,21 @@ func ValidateConfig(cfg *Config) []string {
 				if len(missing) > 0 {
 					errors = append(errors, fmt.Sprintf("模型「%s」启用加权流量分配 weightedRouting 时必须为所有候选实例配置权重，缺少：%s", label, strings.Join(missing, "、")))
 				}
+			}
+		}
+		for listName, list := range map[string][]string{"allDayTokens": model.TokenSchedule.AllDayTokens, "offPeakTokens": model.TokenSchedule.OffPeakTokens} {
+			if len(list) > 1000 {
+				errors = append(errors, fmt.Sprintf("模型「%s」tokenSchedule.%s 最多支持 1000 项", label, listName))
+			}
+			for _, tok := range list {
+				if strings.TrimSpace(tok) == "" || len([]rune(tok)) > 128 || hasControl(tok) || strings.TrimSpace(tok) != tok {
+					errors = append(errors, fmt.Sprintf("模型「%s」tokenSchedule.%s 中的 Token 无效（最长 128 字符且不能包含控制字符）", label, listName))
+				}
+			}
+		}
+		for _, tok := range model.TokenSchedule.AllDayTokens {
+			if contains(model.TokenSchedule.OffPeakTokens, tok) {
+				errors = append(errors, fmt.Sprintf("模型「%s」tokenSchedule 中 Token「%s」不能同时出现在全时段与闲时列表中", label, tok))
 			}
 		}
 	}
